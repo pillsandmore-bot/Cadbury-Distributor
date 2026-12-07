@@ -309,7 +309,15 @@ export const App: React.FC = () => {
       });
       const data = await res.json();
       if (data.success) {
-        setPayments(prev => [...prev, data.payment]);
+        if (Array.isArray(data.payments) && data.payments.length > 0) {
+          setPayments(prev => {
+            const existingIds = new Set(prev.map(p => p.id));
+            const fresh = data.payments.filter((p: any) => !existingIds.has(p.id));
+            return [...prev, ...fresh];
+          });
+        } else if (data.payment) {
+          setPayments(prev => prev.some(p => p.id === data.payment.id) ? prev : [...prev, data.payment]);
+        }
         setParties(prev => prev.map(p => p.id === data.party.id ? data.party : p));
       }
     } catch (e) {

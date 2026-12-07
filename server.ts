@@ -1064,7 +1064,7 @@ async function startServer() {
     const order = store.orders.find(o => o.id === req.params.id);
     if (!order) return res.status(404).json({ error: "Order not found" });
 
-    const { paymentMethod, amountPaid, signatureData, photoData, remarks, receiverName, status } = req.body;
+    const { paymentMethod, amountPaid, signatureData, photoData, remarks, receiverName, status, splitPayments } = req.body;
 
     order.deliveryStatus = status || 'Delivered';
     order.deliveredAt = new Date().toLocaleTimeString();
@@ -1072,11 +1072,20 @@ async function startServer() {
     order.partySignature = signatureData || order.partySignature;
     order.deliveryPhoto = photoData || order.deliveryPhoto;
     order.deliveryRemarks = remarks || 'Delivered successfully';
-    
-    const paid = Number(amountPaid) || 0;
+
+    const validSplits = Array.isArray(splitPayments)
+      ? splitPayments.filter((s: any) => Number(s.amount) > 0)
+      : [];
+
+    const paid = validSplits.length > 0
+      ? validSplits.reduce((sum: number, s: any) => sum + (Number(s.amount) || 0), 0)
+      : (Number(amountPaid) || 0);
+
     order.paidAmount = paid;
     order.pendingAmount = Math.max(0, order.totalBill - paid);
-    order.paymentMode = paymentMethod;
+    order.paymentMode = validSplits.length > 1
+      ? 'Multi'
+      : (validSplits.length === 1 ? validSplits[0].paymentMethod : paymentMethod);
 
     if (paid >= order.totalBill) {
       order.paymentStatus = 'Paid';
@@ -1091,7 +1100,32 @@ async function startServer() {
       party.currentOutstanding = Math.max(0, party.currentOutstanding - paid);
     }
 
-    if (paid > 0) {
+    if (validSplits.length > 0) {
+      let runningBal = party ? (party.currentOutstanding + paid) : 0;
+      const summaryText = validSplits.map((s: any) => `${s.paymentMethod}: ₹${Number(s.amount)}`).join(' + ');
+      order.paymentRefNumber = summaryText;
+      validSplits.forEach((s: any, idx: number) => {
+        const splitAmt = Number(s.amount) || 0;
+        runningBal = Math.max(0, runningBal - splitAmt);
+        const paymentEntry: PaymentTransaction = {
+          id: `pay-${Date.now()}-${idx}`,
+          partyId: order.partyId,
+          partyName: order.partyName,
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          date: new Date().toISOString().split('T')[0],
+          type: 'RECEIPT',
+          paymentMethod: s.paymentMethod || 'Cash',
+          referenceNo: s.referenceNo || req.body.refNumber || `DEL-REC-${Date.now().toString().slice(-6)}-${idx + 1}`,
+          debitAmount: 0,
+          creditAmount: splitAmt,
+          runningBalance: party ? runningBal : 0,
+          collectedBy: order.deliveryBoyName || 'Delivery Boy',
+          notes: `Multi-Pay Delivery (${summaryText})`
+        };
+        store.payments.push(paymentEntry);
+      });
+    } else if (paid > 0) {
       const paymentEntry: PaymentTransaction = {
         id: `pay-${Date.now()}`,
         partyId: order.partyId,
@@ -1124,9 +1158,49 @@ async function startServer() {
   });
 
   app.post("/api/cadbury/payments", (req, res) => {
-    const { partyId, amount, paymentMethod, referenceNo, notes, collectedBy } = req.body;
+    const { partyId, amount, paymentMethod, referenceNo, notes, collectedBy, splitPayments } = req.body;
     const party = store.parties.find(p => p.id === partyId);
     if (!party) return res.status(404).json({ error: "Party not found" });
+
+    const validSplits = Array.isArray(splitPayments)
+      ? splitPayments.filter((s: any) => Number(s.amount) > 0)
+      : [];
+
+    if (validSplits.length > 0) {
+      const baseDate = req.body.date || new Date().toISOString().split('T')[0];
+      const baseRef = referenceNo || `RCPT-${Date.now().toString().slice(-6)}`;
+      const totalMulti = validSplits.reduce((sum: number, s: any) => sum + (Number(s.amount) || 0), 0);
+      const summaryLabel = validSplits.map((s: any) => `${s.paymentMethod}: ₹${Number(s.amount).toLocaleString('en-IN')}`).join(' + ');
+      const createdPayments: PaymentTransaction[] = [];
+
+      validSplits.forEach((s: any, idx: number) => {
+        const creditVal = Number(s.amount) || 0;
+        party.currentOutstanding = Math.max(0, party.currentOutstanding - creditVal);
+        const modeCode = String(s.paymentMethod || 'CASH').slice(0, 3).toUpperCase();
+        const payment: PaymentTransaction = {
+          id: `pay-${Date.now()}-${idx}`,
+          partyId,
+          partyName: party.name,
+          date: baseDate,
+          type: 'RECEIPT',
+          paymentMethod: s.paymentMethod || 'Cash',
+          referenceNo: s.referenceNo || `${baseRef}-${modeCode}`,
+          debitAmount: 0,
+          creditAmount: creditVal,
+          runningBalance: party.currentOutstanding,
+          collectedBy: collectedBy || 'Accountant Counter',
+          notes: `[Multi-Pay Total: ₹${totalMulti.toLocaleString('en-IN')} (${summaryLabel})]${notes ? ` - ${notes}` : ''}`,
+          denominations: s.paymentMethod === 'Cash' ? (s.denominations || req.body.denominations) : undefined
+        };
+        store.payments.push(payment);
+        createdPayments.push(payment);
+      });
+
+      saveStore();
+      io.emit("payment_updated", store.payments);
+      io.emit("party_updated", store.parties);
+      return res.json({ success: true, payments: createdPayments, payment: createdPayments[0], party });
+    }
 
     const creditVal = Number(amount) || 0;
     party.currentOutstanding = Math.max(0, party.currentOutstanding - creditVal);

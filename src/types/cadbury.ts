@@ -168,7 +168,7 @@ export interface Order {
     salesmanCode?: string;
     paidAmount: number;
     pendingAmount: number;
-    paymentMode?: 'Cash' | 'UPI' | 'Bank Transfer' | 'Cheque' | 'Credit';
+    paymentMode?: 'Cash' | 'UPI' | 'Bank Transfer' | 'Cheque' | 'Credit' | 'Multi';
     paymentRefNumber?: string;
     
     // Proof of Delivery (POD)

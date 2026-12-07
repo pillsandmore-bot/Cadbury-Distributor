@@ -6,12 +6,17 @@ interface DeliveryBoyMobileProps {
   onCompleteDelivery: (
     orderId: string,
     data: {
-      paymentMethod: 'Cash' | 'UPI' | 'Cheque' | 'Credit';
+      paymentMethod: 'Cash' | 'UPI' | 'Cheque' | 'Credit' | 'Multi';
       amountPaid: number;
       signatureData?: string;
       photoData?: string;
       remarks?: string;
       refNumber?: string;
+      splitPayments?: Array<{
+        paymentMethod: 'Cash' | 'UPI' | 'Cheque';
+        amount: number;
+        referenceNo?: string;
+      }>;
     }
   ) => void;
 }
@@ -24,9 +29,14 @@ export const DeliveryBoyMobile: React.FC<DeliveryBoyMobileProps> = ({
   const [selectedOrderForDelivery, setSelectedOrderForDelivery] = useState<Order | null>(null);
 
   // Delivery Modal State
-  const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'UPI' | 'Cheque' | 'Credit'>('UPI');
+  const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'UPI' | 'Cheque' | 'Credit' | 'Multi-Pay'>('UPI');
   const [amountCollected, setAmountCollected] = useState<string>('');
   const [refNumber, setRefNumber] = useState<string>('');
+  const [splitCash, setSplitCash] = useState<string>('');
+  const [splitUpi, setSplitUpi] = useState<string>('');
+  const [splitUpiRef, setSplitUpiRef] = useState<string>('');
+  const [splitCheque, setSplitCheque] = useState<string>('');
+  const [splitChequeRef, setSplitChequeRef] = useState<string>('');
   const [remarks, setRemarks] = useState<string>('');
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
 
@@ -55,6 +65,11 @@ export const DeliveryBoyMobile: React.FC<DeliveryBoyMobileProps> = ({
     setAmountCollected(order.totalBill.toString());
     setPaymentMethod('UPI');
     setRefNumber(`UPI/${Date.now().toString().slice(-6)}`);
+    setSplitCash('');
+    setSplitUpi('');
+    setSplitUpiRef('');
+    setSplitCheque('');
+    setSplitChequeRef('');
     setRemarks('Delivered in fresh condition');
     setPhotoPreview(null);
     setHasSignature(false);
@@ -132,6 +147,35 @@ export const DeliveryBoyMobile: React.FC<DeliveryBoyMobileProps> = ({
     let signatureBase64: string | undefined = undefined;
     if (canvasRef.current && hasSignature) {
       signatureBase64 = canvasRef.current.toDataURL('image/png');
+    }
+
+    if (paymentMethod === 'Multi-Pay') {
+      const splitPayments: Array<{ paymentMethod: 'Cash' | 'UPI' | 'Cheque'; amount: number; referenceNo?: string }> = [];
+      if ((Number(splitCash) || 0) > 0) {
+        splitPayments.push({ paymentMethod: 'Cash', amount: Number(splitCash) });
+      }
+      if ((Number(splitUpi) || 0) > 0) {
+        splitPayments.push({ paymentMethod: 'UPI', amount: Number(splitUpi), referenceNo: splitUpiRef.trim() || undefined });
+      }
+      if ((Number(splitCheque) || 0) > 0) {
+        splitPayments.push({ paymentMethod: 'Cheque', amount: Number(splitCheque), referenceNo: splitChequeRef.trim() || undefined });
+      }
+      const totalMulti = splitPayments.reduce((s, x) => s + x.amount, 0);
+      if (totalMulti <= 0) {
+        alert('कृपया Cash, UPI या Cheque में से कम से कम एक रकम भरें');
+        return;
+      }
+      onCompleteDelivery(selectedOrderForDelivery.id, {
+        paymentMethod: 'Multi',
+        amountPaid: totalMulti,
+        signatureData: signatureBase64,
+        photoData: photoPreview || undefined,
+        remarks,
+        refNumber: splitPayments.map(s => `${s.paymentMethod}: ₹${s.amount}`).join(' + '),
+        splitPayments
+      });
+      setSelectedOrderForDelivery(null);
+      return;
     }
 
     onCompleteDelivery(selectedOrderForDelivery.id, {
@@ -388,61 +432,133 @@ export const DeliveryBoyMobile: React.FC<DeliveryBoyMobileProps> = ({
               </div>
             </div>
 
-            {/* Payment Method Selector (Cash / UPI / Cheque / Credit) */}
+            {/* Payment Method Selector (Cash / UPI / Cheque / Credit / Multi-Pay) */}
             <div className="space-y-2">
               <label className="text-xs font-bold text-slate-700 block">
                 Payment Collection Mode:
               </label>
-              <div className="grid grid-cols-4 gap-2">
-                {(['UPI', 'Cash', 'Cheque', 'Credit'] as const).map((mode) => (
+              <div className="grid grid-cols-5 gap-1.5">
+                {(['UPI', 'Cash', 'Cheque', 'Credit', 'Multi-Pay'] as const).map((mode) => (
                   <button
                     key={mode}
                     type="button"
                     onClick={() => setPaymentMethod(mode)}
-                    className={`py-2 rounded-xl text-xs font-bold border transition-all ${
+                    className={`py-2 px-1 rounded-xl text-[11px] font-bold border transition-all ${
                       paymentMethod === mode
-                        ? 'bg-cadbury-900 text-white border-cadbury-900 shadow-sm'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        ? mode === 'Multi-Pay'
+                          ? 'bg-purple-700 text-white border-purple-700 shadow-sm'
+                          : 'bg-cadbury-900 text-white border-cadbury-900 shadow-sm'
+                        : mode === 'Multi-Pay'
+                          ? 'bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
                     {mode === 'UPI' && <i className="fa-solid fa-qrcode mr-1"></i>}
                     {mode === 'Cash' && <i className="fa-solid fa-money-bill mr-1"></i>}
                     {mode === 'Cheque' && <i className="fa-solid fa-money-check mr-1"></i>}
                     {mode === 'Credit' && <i className="fa-solid fa-clock mr-1"></i>}
-                    {mode}
+                    {mode === 'Multi-Pay' && <i className="fa-solid fa-layer-group mr-1"></i>}
+                    {mode === 'Multi-Pay' ? 'Multi' : mode}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Amount Collected Input */}
-            {paymentMethod !== 'Credit' && (
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700 block">
-                  Amount Received (₹):
-                </label>
-                <input
-                  type="number"
-                  value={amountCollected}
-                  onChange={(e) => setAmountCollected(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl font-bold text-base text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                />
+            {/* Multi-Pay Breakdown for Shop Door Collection */}
+            {paymentMethod === 'Multi-Pay' ? (
+              <div className="bg-purple-50/80 p-3.5 rounded-xl border border-purple-200 space-y-2.5 text-xs">
+                <div className="flex justify-between items-center font-bold text-purple-950">
+                  <span>Multi-Payment (Cash + UPI + Cheque):</span>
+                  <span className="text-emerald-700">
+                    Total: ₹{((Number(splitCash) || 0) + (Number(splitUpi) || 0) + (Number(splitCheque) || 0)).toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-16 font-bold text-amber-900">Cash (₹):</span>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="0"
+                      value={splitCash}
+                      onChange={(e) => setSplitCash(e.target.value)}
+                      className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="UPI ₹"
+                      value={splitUpi}
+                      onChange={(e) => setSplitUpi(e.target.value)}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold"
+                    />
+                    <input
+                      type="text"
+                      placeholder="UPI Ref / UTR"
+                      value={splitUpiRef}
+                      onChange={(e) => setSplitUpiRef(e.target.value)}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-[11px]"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Cheque ₹"
+                      value={splitCheque}
+                      onChange={(e) => setSplitCheque(e.target.value)}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Cheque No"
+                      value={splitChequeRef}
+                      onChange={(e) => setSplitChequeRef(e.target.value)}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-[11px]"
+                    />
+                  </div>
+                </div>
+                <div className="text-[11px] text-slate-600 flex justify-between pt-1 border-t border-purple-200">
+                  <span>Bill: ₹{(selectedOrderForDelivery?.totalBill ?? 0).toLocaleString('en-IN')}</span>
+                  <span className="font-bold text-red-700">
+                    Pending Credit: ₹{Math.max(0, (selectedOrderForDelivery?.totalBill ?? 0) - ((Number(splitCash) || 0) + (Number(splitUpi) || 0) + (Number(splitCheque) || 0))).toLocaleString('en-IN')}
+                  </span>
+                </div>
               </div>
-            )}
+            ) : (
+              <>
+                {/* Amount Collected Input */}
+                {paymentMethod !== 'Credit' && (
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700 block">
+                      Amount Received (₹):
+                    </label>
+                    <input
+                      type="number"
+                      value={amountCollected}
+                      onChange={(e) => setAmountCollected(e.target.value)}
+                      className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl font-bold text-base text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                )}
 
-            {paymentMethod === 'UPI' && (
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700 block">
-                  UPI Reference / UTR Number:
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. UPI/2026/891278"
-                  value={refNumber}
-                  onChange={(e) => setRefNumber(e.target.value)}
-                  className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                />
-              </div>
+                {paymentMethod === 'UPI' && (
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700 block">
+                      UPI Reference / UTR Number:
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. UPI/2026/891278"
+                      value={refNumber}
+                      onChange={(e) => setRefNumber(e.target.value)}
+                      className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+              </>
             )}
 
             {/* Digital Signature Pad (Party Signature) */}

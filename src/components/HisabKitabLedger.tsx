@@ -21,6 +21,20 @@ interface HisabKitabLedgerProps {
       note10?: number;
       coins?: number;
     };
+    splitPayments?: Array<{
+      paymentMethod: 'Cash' | 'UPI' | 'Cheque' | 'Bank Transfer';
+      amount: number;
+      referenceNo?: string;
+      denominations?: {
+        note500?: number;
+        note200?: number;
+        note100?: number;
+        note50?: number;
+        note20?: number;
+        note10?: number;
+        coins?: number;
+      };
+    }>;
   }) => void;
 }
 
@@ -40,10 +54,20 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
   // Payment Entry Form State
   const [payPartyId, setPayPartyId] = useState<string>('');
   const [payAmount, setPayAmount] = useState<string>('');
-  const [payMethod, setPayMethod] = useState<'Cash' | 'UPI' | 'Cheque' | 'Bank Transfer'>('UPI');
+  const [payMethod, setPayMethod] = useState<'Cash' | 'UPI' | 'Cheque' | 'Bank Transfer' | 'Multi-Pay'>('UPI');
   const [payRefNo, setPayRefNo] = useState<string>('');
   const [payNotes, setPayNotes] = useState<string>('');
   const [collectedByInput, setCollectedByInput] = useState<string>('Accountant Counter');
+
+  // Multi-Payment Split State (एक साथ Cash + UPI + Cheque + Bank)
+  const [multiCash, setMultiCash] = useState<string>('');
+  const [multiUpi, setMultiUpi] = useState<string>('');
+  const [multiUpiRef, setMultiUpiRef] = useState<string>('');
+  const [multiCheque, setMultiCheque] = useState<string>('');
+  const [multiChequeRef, setMultiChequeRef] = useState<string>('');
+  const [multiBank, setMultiBank] = useState<string>('');
+  const [multiBankRef, setMultiBankRef] = useState<string>('');
+  const [showMultiNotesCounter, setShowMultiNotesCounter] = useState<boolean>(false);
 
   // Currency Note Denomination State (नोटों का हिसाब)
   const [note500, setNote500] = useState<number>(0);
@@ -101,7 +125,11 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
       (val10 * 10) + 
       valCoins;
 
-    setPayAmount(total > 0 ? total.toString() : '');
+    if (payMethod === 'Multi-Pay') {
+      setMultiCash(total > 0 ? total.toString() : '');
+    } else {
+      setPayAmount(total > 0 ? total.toString() : '');
+    }
 
     // Automatic note breakdown narration
     const parts: string[] = [];
@@ -126,9 +154,33 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
     setNote20(0);
     setNote10(0);
     setCoins(0);
-    setPayAmount('');
+    if (payMethod === 'Multi-Pay') {
+      setMultiCash('');
+    } else {
+      setPayAmount('');
+    }
     setPayNotes('Counter cash collection');
   };
+
+  const resetMultiPayment = () => {
+    setMultiCash('');
+    setMultiUpi('');
+    setMultiUpiRef('');
+    setMultiCheque('');
+    setMultiChequeRef('');
+    setMultiBank('');
+    setMultiBankRef('');
+    setShowMultiNotesCounter(false);
+  };
+
+  const multiTotalAmount =
+    (Number(multiCash) || 0) +
+    (Number(multiUpi) || 0) +
+    (Number(multiCheque) || 0) +
+    (Number(multiBank) || 0);
+
+  const selectedPayParty = parties.find(p => p.id === payPartyId);
+  const selectedPayPending = selectedPayParty?.currentOutstanding || 0;
 
   const handleOpenPayment = (partyId?: string) => {
     setPayPartyId(partyId || selectedPartyId);
@@ -136,12 +188,80 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
     setPayRefNo(`RCPT/${Date.now().toString().slice(-6)}`);
     setPayNotes('Counter payment receipt');
     resetDenomination();
+    resetMultiPayment();
     setIsPaymentModalOpen(true);
   };
 
   const handleSubmitPayment = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!payPartyId || !payAmount || Number(payAmount) <= 0) {
+    if (!payPartyId) {
+      alert('Please select party');
+      return;
+    }
+
+    const cashDenominations = (note500 + note200 + note100 + note50 + note20 + note10 + coins) > 0
+      ? { note500, note200, note100, note50, note20, note10, coins }
+      : undefined;
+
+    if (payMethod === 'Multi-Pay') {
+      const splitPayments: Array<{
+        paymentMethod: 'Cash' | 'UPI' | 'Cheque' | 'Bank Transfer';
+        amount: number;
+        referenceNo?: string;
+        denominations?: any;
+      }> = [];
+
+      if ((Number(multiCash) || 0) > 0) {
+        splitPayments.push({
+          paymentMethod: 'Cash',
+          amount: Number(multiCash),
+          referenceNo: `${payRefNo}-CASH`,
+          denominations: cashDenominations
+        });
+      }
+      if ((Number(multiUpi) || 0) > 0) {
+        splitPayments.push({
+          paymentMethod: 'UPI',
+          amount: Number(multiUpi),
+          referenceNo: multiUpiRef.trim() || `${payRefNo}-UPI`
+        });
+      }
+      if ((Number(multiCheque) || 0) > 0) {
+        splitPayments.push({
+          paymentMethod: 'Cheque',
+          amount: Number(multiCheque),
+          referenceNo: multiChequeRef.trim() || `${payRefNo}-CHQ`
+        });
+      }
+      if ((Number(multiBank) || 0) > 0) {
+        splitPayments.push({
+          paymentMethod: 'Bank Transfer',
+          amount: Number(multiBank),
+          referenceNo: multiBankRef.trim() || `${payRefNo}-BANK`
+        });
+      }
+
+      if (splitPayments.length === 0) {
+        alert('कृपया कम से कम एक पेमेंट मोड (Cash, UPI, Cheque या Bank) में रकम दर्ज करें');
+        return;
+      }
+
+      onRecordPayment({
+        partyId: payPartyId,
+        amount: multiTotalAmount,
+        paymentMethod: splitPayments[0].paymentMethod,
+        referenceNo: payRefNo,
+        notes: payNotes,
+        collectedBy: collectedByInput,
+        denominations: cashDenominations,
+        splitPayments
+      });
+
+      setIsPaymentModalOpen(false);
+      return;
+    }
+
+    if (!payAmount || Number(payAmount) <= 0) {
       alert('Please select party and enter valid amount');
       return;
     }
@@ -153,15 +273,7 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
       referenceNo: payRefNo,
       notes: payNotes,
       collectedBy: collectedByInput,
-      denominations: payMethod === 'Cash' ? {
-        note500,
-        note200,
-        note100,
-        note50,
-        note20,
-        note10,
-        coins
-      } : undefined
+      denominations: payMethod === 'Cash' ? cashDenominations : undefined
     });
 
     setIsPaymentModalOpen(false);
@@ -418,12 +530,12 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
 
       {/* RECORD PAYMENT POPUP MODAL */}
       {isPaymentModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
-          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-fadeIn">
+          <div className="bg-white w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl shadow-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <span className="text-[10px] font-bold uppercase text-emerald-600 tracking-wider">
-                  Cash & Bank Entry
+                  Cash, UPI, Cheque & Multi-Payment Entry
                 </span>
                 <h3 className="text-lg font-black text-slate-900">Receive Party Payment</h3>
               </div>
@@ -455,26 +567,211 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
 
               <div>
                 <label className="font-bold text-slate-700 block mb-1">Payment Mode *</label>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {(['UPI', 'Cash', 'Cheque', 'Bank Transfer'] as const).map(mode => (
+                <div className="grid grid-cols-5 gap-1.5">
+                  {(['UPI', 'Cash', 'Cheque', 'Bank Transfer', 'Multi-Pay'] as const).map(mode => (
                     <button
                       key={mode}
                       type="button"
                       onClick={() => setPayMethod(mode)}
-                      className={`py-2 rounded-lg text-xs font-bold border transition-all ${
+                      className={`py-2 px-1 rounded-lg text-[11px] font-bold border transition-all ${
                         payMethod === mode
-                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          ? mode === 'Multi-Pay'
+                            ? 'bg-purple-700 text-white border-purple-700 shadow-sm'
+                            : 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                          : mode === 'Multi-Pay'
+                            ? 'bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      {mode}
+                      {mode === 'Bank Transfer' ? 'Bank' : mode === 'Multi-Pay' ? 'Multi (Mix)' : mode}
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* Cash Denomination Breakdown */}
-              {payMethod === 'Cash' && (
+              {/* MULTI-PAYMENT SPLIT ENTRY PANEL */}
+              {payMethod === 'Multi-Pay' && (
+                <div className="bg-purple-50/70 p-3.5 rounded-xl border border-purple-200 space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-purple-200/70 pb-2">
+                    <div>
+                      <span className="font-black text-purple-950 text-xs flex items-center gap-1.5">
+                        <i className="fa-solid fa-layer-group text-purple-700"></i> Multi-Payment Split (एक साथ कई माध्यम)
+                      </span>
+                      <span className="text-[10px] text-purple-700 block">
+                        दुकानदार से मिले Cash + UPI + Cheque + Bank एक साथ दर्ज करें
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { resetMultiPayment(); resetDenomination(); }}
+                      className="text-[10px] text-red-600 hover:text-red-800 font-bold"
+                    >
+                      Reset
+                    </button>
+                  </div>
+
+                  {/* Pending vs Receiving Bar */}
+                  <div className="grid grid-cols-3 gap-2 bg-white p-2 rounded-lg border border-purple-200 text-center">
+                    <div>
+                      <span className="text-[9px] text-slate-400 font-bold uppercase block">Party Pending</span>
+                      <span className="font-black text-red-600 text-xs">₹{selectedPayPending.toLocaleString('en-IN')}</span>
+                    </div>
+                    <div>
+                      <span className="text-[9px] text-slate-400 font-bold uppercase block">Multi-Pay Total</span>
+                      <span className="font-black text-emerald-700 text-xs">₹{multiTotalAmount.toLocaleString('en-IN')}</span>
+                    </div>
+                    <div>
+                      <span className="text-[9px] text-slate-400 font-bold uppercase block">Balance Left</span>
+                      <span className="font-black text-slate-800 text-xs">
+                        ₹{Math.max(0, selectedPayPending - multiTotalAmount).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 1. Cash Row */}
+                  <div className="bg-white p-2.5 rounded-lg border border-amber-200 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-amber-900 flex items-center gap-1">
+                        <i className="fa-solid fa-money-bill-wave text-amber-600"></i> 1. Cash (नकद ₹)
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {selectedPayPending > multiTotalAmount && (
+                          <button
+                            type="button"
+                            onClick={() => setMultiCash(((Number(multiCash) || 0) + (selectedPayPending - multiTotalAmount)).toString())}
+                            className="text-[10px] px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded font-bold"
+                          >
+                            +Fill ₹{(selectedPayPending - multiTotalAmount).toLocaleString('en-IN')}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowMultiNotesCounter(!showMultiNotesCounter)}
+                          className="text-[10px] text-amber-700 underline font-bold"
+                        >
+                          {showMultiNotesCounter ? 'Hide Notes' : 'नोट गिनें'}
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Cash ₹ amount (e.g. 500)"
+                      value={multiCash}
+                      onChange={(e) => setMultiCash(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold text-slate-900"
+                    />
+                  </div>
+
+                  {/* 2. UPI Row */}
+                  <div className="bg-white p-2.5 rounded-lg border border-blue-200 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-blue-900 flex items-center gap-1">
+                        <i className="fa-solid fa-qrcode text-blue-600"></i> 2. UPI (GPay / PhonePe ₹)
+                      </span>
+                      {selectedPayPending > multiTotalAmount && (
+                        <button
+                          type="button"
+                          onClick={() => setMultiUpi(((Number(multiUpi) || 0) + (selectedPayPending - multiTotalAmount)).toString())}
+                          className="text-[10px] px-1.5 py-0.5 bg-blue-100 hover:bg-blue-200 text-blue-900 rounded font-bold"
+                        >
+                          +Fill ₹{(selectedPayPending - multiTotalAmount).toLocaleString('en-IN')}
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="UPI ₹ amount"
+                        value={multiUpi}
+                        onChange={(e) => setMultiUpi(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold text-slate-900"
+                      />
+                      <input
+                        type="text"
+                        placeholder="UPI UTR / Ref No"
+                        value={multiUpiRef}
+                        onChange={(e) => setMultiUpiRef(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-[11px]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* 3. Cheque Row */}
+                  <div className="bg-white p-2.5 rounded-lg border border-emerald-200 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-emerald-900 flex items-center gap-1">
+                        <i className="fa-solid fa-money-check text-emerald-600"></i> 3. Cheque (चेक ₹)
+                      </span>
+                      {selectedPayPending > multiTotalAmount && (
+                        <button
+                          type="button"
+                          onClick={() => setMultiCheque(((Number(multiCheque) || 0) + (selectedPayPending - multiTotalAmount)).toString())}
+                          className="text-[10px] px-1.5 py-0.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 rounded font-bold"
+                        >
+                          +Fill ₹{(selectedPayPending - multiTotalAmount).toLocaleString('en-IN')}
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="Cheque ₹ amount"
+                        value={multiCheque}
+                        onChange={(e) => setMultiCheque(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold text-slate-900"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Cheque No & Bank"
+                        value={multiChequeRef}
+                        onChange={(e) => setMultiChequeRef(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-[11px]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* 4. Bank Transfer Row */}
+                  <div className="bg-white p-2.5 rounded-lg border border-slate-200 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-800 flex items-center gap-1">
+                        <i className="fa-solid fa-building-columns text-slate-600"></i> 4. Bank Transfer (NEFT/IMPS ₹)
+                      </span>
+                      {selectedPayPending > multiTotalAmount && (
+                        <button
+                          type="button"
+                          onClick={() => setMultiBank(((Number(multiBank) || 0) + (selectedPayPending - multiTotalAmount)).toString())}
+                          className="text-[10px] px-1.5 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded font-bold"
+                        >
+                          +Fill ₹{(selectedPayPending - multiTotalAmount).toLocaleString('en-IN')}
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="Bank ₹ amount"
+                        value={multiBank}
+                        onChange={(e) => setMultiBank(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold text-slate-900"
+                      />
+                      <input
+                        type="text"
+                        placeholder="NEFT / IMPS Ref No"
+                        value={multiBankRef}
+                        onChange={(e) => setMultiBankRef(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-[11px]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Cash Denomination Breakdown (shown for Cash mode OR when toggled in Multi-Pay) */}
+              {(payMethod === 'Cash' || (payMethod === 'Multi-Pay' && showMultiNotesCounter)) && (
                 <div className="bg-amber-50/70 p-3.5 rounded-xl border border-amber-200/80 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5 text-amber-900 font-bold text-xs">
@@ -660,19 +957,38 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
                 </div>
               )}
 
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">
-                  Amount Received (₹) * {payMethod === 'Cash' && <span className="text-amber-600 text-[10px] font-normal">(Notes se automatic total hota hai)</span>}
-                </label>
-                <input
-                  type="number"
-                  required
-                  placeholder="Enter amount"
-                  value={payAmount}
-                  onChange={(e) => setPayAmount(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-base font-black text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                />
-              </div>
+              {payMethod === 'Multi-Pay' ? (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-emerald-700 block">
+                      Total Multi-Payment Receiving (कुल प्राप्त रकम)
+                    </span>
+                    <span className="text-xs text-slate-600">
+                      {multiCash ? `Cash ₹${multiCash} ` : ''}
+                      {multiUpi ? `+ UPI ₹${multiUpi} ` : ''}
+                      {multiCheque ? `+ Cheque ₹${multiCheque} ` : ''}
+                      {multiBank ? `+ Bank ₹${multiBank}` : ''}
+                    </span>
+                  </div>
+                  <span className="text-xl font-black text-emerald-800">
+                    ₹{multiTotalAmount.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              ) : (
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">
+                    Amount Received (₹) * {payMethod === 'Cash' && <span className="text-amber-600 text-[10px] font-normal">(Notes se automatic total hota hai)</span>}
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    placeholder="Enter amount"
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                    className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-base font-black text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="font-bold text-slate-700 block mb-1">Reference / UTR / Cheque Number</label>
