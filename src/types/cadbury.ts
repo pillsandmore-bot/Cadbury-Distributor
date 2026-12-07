@@ -3,6 +3,7 @@ export enum Role {
     ADMIN = 'Admin',
     MANAGER = 'Manager',
     ACCOUNTANT = 'Accountant',
+    CASHIER = 'Cashier',
     LOADER = 'Loader',
     DRIVER = 'Driver',
     DELIVERY_BOY = 'Delivery Boy',

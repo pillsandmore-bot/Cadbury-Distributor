@@ -118,6 +118,7 @@ export const App: React.FC = () => {
     socket.on('stock_updated', (prodList: CadburyProduct[]) => setProducts(prodList));
     socket.on('returns_updated', (retList: SalesReturn[]) => setReturns(retList));
     socket.on('routes_updated', (rtList: DeliveryRoute[]) => setRoutes(rtList));
+    socket.on('users_updated', (uList: AppUser[]) => setUsers(uList));
 
     // Fallback REST fetch
     fetch('/api/cadbury/dashboard').then(res => res.json()).then(data => {
@@ -407,6 +408,10 @@ export const App: React.FC = () => {
       setActiveTab('dashboard');
     } else if (newUser.role === Role.LOADER) {
       setActiveTab('loader');
+    } else if (newUser.role === Role.CASHIER) {
+      setActiveTab('evening_settlement');
+    } else if (newUser.role === Role.DRIVER) {
+      setActiveTab('delivery_boy');
     } else if (newUser.role === Role.DELIVERY_BOY) {
       setActiveTab('delivery_boy');
     } else if (newUser.role === Role.ACCOUNTANT) {

@@ -15,7 +15,8 @@ import {
   CadburyProduct,
   DeliveryRoute,
   SalesReturn,
-  AppUser
+  AppUser,
+  Role
 } from "./src/types/cadbury.js";
 
 async function startServer() {
@@ -355,22 +356,16 @@ async function startServer() {
           { id: 'v-mh03', name: 'MH 03 CD 5678', type: 'Tata 407 V3' }
         ],
         drivers: [
-          { id: 'd1', name: 'Santosh Yadav', beat: 'Bhandup West Beat / Station Road' },
-          { id: 'd2', name: 'Krishna', beat: 'Bhandup Station Road / Village Road' },
-          { id: 'd3', name: 'Ramesh Kumar', beat: 'Mulund West Beat' },
-          { id: 'd4', name: 'Mukesh Sharma', beat: 'Kanjurmarg Beat' }
+          { id: 'd1', name: 'Santosh', beat: 'Bhandup West Beat / Station Road' },
+          { id: 'd2', name: 'Krishna', beat: 'Bhandup Station Road / Village Road' }
         ],
         loaders: [
-          { id: 'l1', name: 'subham (LDR)', bay: 'Central Warehouse Bay 1' },
-          { id: 'l2', name: 'Arjun (LDR)', bay: 'Central Warehouse Bay 2' },
-          { id: 'l3', name: 'Ramesh (LDR)', bay: 'Central Warehouse Bay 3' },
-          { id: 'l4', name: 'Ganesh (LDR)', bay: 'Loading Dock Bay 4' }
+          { id: 'l1', name: 'Shubham (LDR)', bay: 'Central Warehouse Bay 1' },
+          { id: 'l2', name: 'Raju (LDR)', bay: 'Central Warehouse Bay 2' }
         ],
         cashiers: [
-          { id: 'c1', name: 'tejas (Cashier)', location: 'Village Road Collection Counter' },
-          { id: 'c2', name: 'Adarsh (Cashier)', location: 'Station Road Counter' },
-          { id: 'c3', name: 'Vikas (Cashier)', location: 'Main Cash Counter' },
-          { id: 'c4', name: 'Sunil (Cashier)', location: 'Market Collection Counter' }
+          { id: 'c1', name: 'Adarsh (Cashier)', location: 'Main Collection Counter' },
+          { id: 'c2', name: 'Tejash (Cashier)', location: 'Station Road Collection Counter' }
         ]
       };
     }

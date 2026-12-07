@@ -85,6 +85,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ users, onLogin }) => {
     { role: 'ALL', label: 'All Staff' },
     { role: Role.ADMIN, label: 'Admin / Owner' },
     { role: Role.MANAGER, label: 'Manager' },
+    { role: Role.CASHIER, label: 'Cashier' },
     { role: Role.ACCOUNTANT, label: 'Accountant' },
     { role: Role.LOADER, label: 'Warehouse Loader' },
     { role: Role.DRIVER, label: 'Fleet Driver' },

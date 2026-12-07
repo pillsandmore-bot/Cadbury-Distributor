@@ -61,9 +61,9 @@ export const OrderBillingManagement: React.FC<OrderBillingManagementProps> = ({
 
   // Editable Trip Crew (Van, Driver, Loader, Cashier) & Locations for Trip Dispatch Sheet
   const [tripEditVan, setTripEditVan] = useState<string>('V1');
-  const [tripEditDriver, setTripEditDriver] = useState<string>('Santosh Yadav');
-  const [tripEditLoader, setTripEditLoader] = useState<string>('subham (LDR)');
-  const [tripEditCashier, setTripEditCashier] = useState<string>('tejas (Cashier)');
+  const [tripEditDriver, setTripEditDriver] = useState<string>('Santosh');
+  const [tripEditLoader, setTripEditLoader] = useState<string>('Shubham (LDR)');
+  const [tripEditCashier, setTripEditCashier] = useState<string>('Adarsh (Cashier)');
   const [tripEditBoxesLoaded, setTripEditBoxesLoaded] = useState<string>('54');
   // Morning Containers Loaded (Big Crate, Mini Crate, Fute Box)
   const [tripBigCratesLoaded, setTripBigCratesLoaded] = useState<string>('12');
@@ -100,22 +100,16 @@ export const OrderBillingManagement: React.FC<OrderBillingManagementProps> = ({
         { id: 'v-mh03', name: 'MH 03 CD 5678', type: 'Tata 407 V3' }
       ],
       drivers: [
-        { id: 'd1', name: 'Santosh Yadav', beat: 'Bhandup West Beat / Station Road' },
-        { id: 'd2', name: 'Krishna', beat: 'Bhandup Station Road / Village Road' },
-        { id: 'd3', name: 'Ramesh Kumar', beat: 'Mulund West Beat' },
-        { id: 'd4', name: 'Mukesh Sharma', beat: 'Kanjurmarg Beat' }
+        { id: 'd1', name: 'Santosh', beat: 'Bhandup West Beat / Station Road' },
+        { id: 'd2', name: 'Krishna', beat: 'Bhandup Station Road / Village Road' }
       ],
       loaders: [
-        { id: 'l1', name: 'subham (LDR)', bay: 'Central Warehouse Bay 1' },
-        { id: 'l2', name: 'Arjun (LDR)', bay: 'Central Warehouse Bay 2' },
-        { id: 'l3', name: 'Ramesh (LDR)', bay: 'Central Warehouse Bay 3' },
-        { id: 'l4', name: 'Ganesh (LDR)', bay: 'Loading Dock Bay 4' }
+        { id: 'l1', name: 'Shubham (LDR)', bay: 'Central Warehouse Bay 1' },
+        { id: 'l2', name: 'Raju (LDR)', bay: 'Central Warehouse Bay 2' }
       ],
       cashiers: [
-        { id: 'c1', name: 'tejas (Cashier)', location: 'Village Road Collection Counter' },
-        { id: 'c2', name: 'Adarsh (Cashier)', location: 'Station Road Counter' },
-        { id: 'c3', name: 'Vikas (Cashier)', location: 'Main Cash Counter' },
-        { id: 'c4', name: 'Sunil (Cashier)', location: 'Market Collection Counter' }
+        { id: 'c1', name: 'Adarsh (Cashier)', location: 'Main Collection Counter' },
+        { id: 'c2', name: 'Tejash (Cashier)', location: 'Station Road Collection Counter' }
       ]
     };
   });
@@ -905,8 +899,12 @@ export const OrderBillingManagement: React.FC<OrderBillingManagementProps> = ({
     }
   };
 
-  // Delete Individual Bill from Evening Settlement
+  // Delete Individual Bill from Evening Settlement (Admin Only)
   const handleDeleteIndividualBill = async (ord: Order) => {
+    if (!isAdmin && !currentUser?.canDeleteOrders) {
+      alert('⛔ बिल डिलीट करने का अधिकार केवल एडमिन (Amarjeet) को है।');
+      return;
+    }
     const confirm = window.confirm(`क्या आप बिल #${ord.orderNumber} (${ord.partyName} - ₹${(ord.totalBill || 0).toLocaleString('en-IN')}) को इस लोड से डिलीट करना चाहते हैं?`);
     if (!confirm) return;
 
@@ -916,7 +914,8 @@ export const OrderBillingManagement: React.FC<OrderBillingManagementProps> = ({
       });
     } catch (e) {}
 
-    // Remove from local imported orders and settlement state
+    // Remove from local evening settlement orders and state
+    setEveningSettlementOrders(prev => prev.filter(o => o.id !== ord.id && o.orderNumber !== ord.orderNumber));
     setImportedEveningOrders(prev => prev.filter(o => o.id !== ord.id && o.orderNumber !== ord.orderNumber));
     setSettlementBillsState((prev: any) => {
       const next = { ...prev };
@@ -1994,6 +1993,12 @@ export const OrderBillingManagement: React.FC<OrderBillingManagementProps> = ({
   };
 
   const handleSaveEveningSettlement = async (tripOrders: Order[], totalTripBill: number) => {
+    const targetLoadNo = String(selectedTripLoadNo === 'ALL' ? '188' : selectedTripLoadNo).trim();
+    const alreadySettled = Array.isArray(pastSettlements) && pastSettlements.some(s => String(s?.loadNumber || '').trim() === targetLoadNo);
+    if (alreadySettled && !isAdmin) {
+      alert(`⛔ Load #${targetLoadNo} का डेटा पहले ही सेव हो चुका है। सेव होने के बाद बदलाव (Edit) करने का अधिकार केवल Admin (Amarjeet) को है।`);
+      return;
+    }
     setIsSavingSettlement(true);
     try {
       const totalChequesAmount = chequesList.reduce((s, c) => s + (Number(c.amount) || 0), 0);
@@ -7392,15 +7397,19 @@ BILL DATE,BILL NO,PARTY,AMOUNT,CASH,CHEQUE,CREDIT
                                     </span>
                                   </td>
                                   <td className="p-2 border border-slate-200 text-center">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteSettlementRecord(st)}
-                                      className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1 active:scale-95 shadow-sm"
-                                      title="यह सुरक्षित सेटलमेंट रिकॉर्ड डिलीट करें"
-                                    >
-                                      <i className="fa-solid fa-trash-can text-rose-600 text-[10px]"></i>
-                                      <span>Delete</span>
-                                    </button>
+                                    {isAdmin ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteSettlementRecord(st)}
+                                        className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1 active:scale-95 shadow-sm"
+                                        title="यह सुरक्षित सेटलमेंट रिकॉर्ड डिलीट करें"
+                                      >
+                                        <i className="fa-solid fa-trash-can text-rose-600 text-[10px]"></i>
+                                        <span>Delete</span>
+                                      </button>
+                                    ) : (
+                                      <span className="text-[10px] font-bold text-slate-400">🔒 Admin Only</span>
+                                    )}
                                   </td>
                                 </tr>
                               ))}
@@ -8121,14 +8130,18 @@ BILL DATE,BILL NO,PARTY,AMOUNT,CASH,CHEQUE,CREDIT
                                       />
                                     </td>
                                     <td className="p-1 border border-slate-200 text-center">
-                                      <button
-                                        type="button"
-                                        onClick={() => handleDeleteIndividualBill(ord)}
-                                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all"
-                                        title={`Bill #${ord.orderNumber} (${ord.partyName}) हटाएं / डिलीट करें`}
-                                      >
-                                        <i className="fa-solid fa-trash-can text-rose-500 text-xs"></i>
-                                      </button>
+                                      {isAdmin || currentUser?.canDeleteOrders ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteIndividualBill(ord)}
+                                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all"
+                                          title={`Bill #${ord.orderNumber} (${ord.partyName}) हटाएं / डिलीट करें`}
+                                        >
+                                          <i className="fa-solid fa-trash-can text-rose-500 text-xs"></i>
+                                        </button>
+                                      ) : (
+                                        <span className="text-[10px] text-slate-300" title="Admin Only">🔒</span>
+                                      )}
                                     </td>
                                   </tr>
                                 );
@@ -8172,15 +8185,32 @@ BILL DATE,BILL NO,PARTY,AMOUNT,CASH,CHEQUE,CREDIT
                           >
                             Close
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleSaveEveningSettlement(tripOrders, totalTripBill)}
-                            disabled={isSavingSettlement}
-                            className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 via-teal-700 to-cadbury-900 hover:from-emerald-700 hover:to-cadbury-950 text-white font-black text-xs rounded-xl shadow-lg flex items-center gap-2 active:scale-95 disabled:opacity-50"
-                          >
-                            <i className={`fa-solid ${isSavingSettlement ? 'fa-spinner fa-spin' : 'fa-floppy-disk'} text-gold-300`}></i>
-                            {isSavingSettlement ? 'Saving Settlement...' : '💾 Save Evening Settlement (सेटलमेंट सुरक्षित करें)'}
-                          </button>
+                          {(() => {
+                            const isCurrentSettled = Array.isArray(pastSettlements) && pastSettlements.some(s => String(s?.loadNumber || '').trim() === String(selectedTripLoadNo).trim());
+                            const isEditLockedForStaff = isCurrentSettled && !isAdmin;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => handleSaveEveningSettlement(tripOrders, totalTripBill)}
+                                disabled={isSavingSettlement || isEditLockedForStaff}
+                                className={`px-5 py-2.5 text-white font-black text-xs rounded-xl shadow-lg flex items-center gap-2 active:scale-95 disabled:opacity-60 ${
+                                  isEditLockedForStaff
+                                    ? 'bg-slate-500 cursor-not-allowed'
+                                    : 'bg-gradient-to-r from-emerald-600 via-teal-700 to-cadbury-900 hover:from-emerald-700 hover:to-cadbury-950'
+                                }`}
+                                title={isEditLockedForStaff ? 'सेव होने के बाद बदलाव केवल Admin (Amarjeet) कर सकते हैं' : ''}
+                              >
+                                <i className={`fa-solid ${isSavingSettlement ? 'fa-spinner fa-spin' : isEditLockedForStaff ? 'fa-lock' : 'fa-floppy-disk'} text-gold-300`}></i>
+                                {isSavingSettlement
+                                  ? 'Saving Settlement...'
+                                  : isEditLockedForStaff
+                                    ? '🔒 Saved (Edit: Admin Only)'
+                                    : isCurrentSettled
+                                      ? '✏️ Update Saved Settlement (Admin)'
+                                      : '💾 Save Evening Settlement (सेटलमेंट सुरक्षित करें)'}
+                              </button>
+                            );
+                          })()}
                         </div>
                       </div>
 

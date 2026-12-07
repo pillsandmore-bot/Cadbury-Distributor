@@ -65,6 +65,20 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
       icon: 'fa-file-invoice-dollar'
     },
     {
+      id: 'trip_sheet',
+      name: 'Morning Trip Sheet (सुबह का चालान)',
+      description: 'वैन लोडिंग, क्रेट/बॉक्स गिनती व ड्राइवर-लोडर चालान',
+      category: 'Sales & Billing',
+      icon: 'fa-truck-ramp-box'
+    },
+    {
+      id: 'evening_settlement',
+      name: 'Evening Settlement (शाम का रोकड़ मिलान)',
+      description: 'शाम की वैन वापसी, कैश/UPI/चेक हिसाब व वाउचर',
+      category: 'Accounts & Finance',
+      icon: 'fa-hand-holding-dollar'
+    },
+    {
       id: 'parties',
       name: 'Party / Retailer Master (दुकानदार खाता)',
       description: 'दुकानदार लिस्ट, क्रेडिट लिमिट, जीएसटी नंबर व मोबाइल',
@@ -159,11 +173,13 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
       case Role.SUPER_ADMIN:
         return systemModules.map(m => m.id);
       case Role.MANAGER:
-        return ['orders', 'parties', 'stock', 'stock_in', 'pipeline', 'loader', 'routes', 'delivery_boy', 'map', 'returns', 'reports'];
+        return ['orders', 'trip_sheet', 'evening_settlement', 'parties', 'stock', 'stock_in', 'pipeline', 'loader', 'routes', 'delivery_boy', 'map', 'returns', 'reports'];
       case Role.ACCOUNTANT:
-        return ['orders', 'parties', 'ledger', 'outstanding', 'reports'];
+        return ['orders', 'trip_sheet', 'evening_settlement', 'parties', 'ledger', 'outstanding', 'reports'];
+      case Role.CASHIER:
+        return ['orders', 'trip_sheet', 'evening_settlement', 'parties', 'ledger', 'outstanding', 'delivery_boy', 'reports'];
       case Role.LOADER:
-        return ['loader', 'pipeline', 'stock'];
+        return ['loader', 'trip_sheet', 'pipeline', 'stock', 'returns'];
       case Role.DRIVER:
         return ['routes', 'delivery_boy', 'map', 'pipeline'];
       case Role.DELIVERY_BOY:
@@ -242,8 +258,9 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
       role: newRole,
       allowedModules: getRolePresetModules(newRole),
       canAccessAdminDashboard: isNowAdmin,
+      canEditOrders: isNowAdmin || newRole === Role.MANAGER || newRole === Role.ACCOUNTANT || newRole === Role.CASHIER || newRole === Role.SALESMAN,
       canDeleteOrders: isNowAdmin,
-      canExportReports: isNowAdmin || newRole === Role.MANAGER || newRole === Role.ACCOUNTANT
+      canExportReports: isNowAdmin || newRole === Role.MANAGER || newRole === Role.ACCOUNTANT || newRole === Role.CASHIER
     }));
   };
 
@@ -605,6 +622,7 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
               <option value="ALL">All Roles ({users.length})</option>
               <option value={Role.ADMIN}>Admin</option>
               <option value={Role.MANAGER}>Manager</option>
+              <option value={Role.CASHIER}>Cashier</option>
               <option value={Role.ACCOUNTANT}>Accountant</option>
               <option value={Role.LOADER}>Warehouse Loader</option>
               <option value={Role.DRIVER}>Driver</option>
@@ -659,7 +677,7 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
                         className={`text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider ${
                           isAdmin
                             ? 'bg-purple-100 text-purple-900 border border-purple-200'
-                            : u.role === Role.ACCOUNTANT
+                            : u.role === Role.ACCOUNTANT || u.role === Role.CASHIER
                             ? 'bg-emerald-100 text-emerald-900 border border-emerald-200'
                             : u.role === Role.LOADER
                             ? 'bg-amber-100 text-amber-900 border border-amber-200'
@@ -727,7 +745,7 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-500 font-medium">स्वीकृत मॉड्यूल (Modules):</span>
                       <span className="font-mono font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded text-[11px]">
-                        {isAdmin ? 'All Modules (14/14)' : `${allowedCount} Allowed`}
+                        {isAdmin ? `All Modules (${systemModules.length}/${systemModules.length})` : `${allowedCount} Allowed`}
                       </span>
                     </div>
 
@@ -923,6 +941,7 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
                     >
                       <option value={Role.ADMIN}>👑 Admin (पूर्ण अधिकार - कंट्रोल रूम सहित)</option>
                       <option value={Role.MANAGER}>📦 Logistics / Operations Manager</option>
+                      <option value={Role.CASHIER}>💵 Cashier (रोकड़ मिलान, चेक/UPI संग्रह व पार्टी लेजर)</option>
                       <option value={Role.ACCOUNTANT}>💰 Accountant (बिलिंग, लेजर व रोकड़)</option>
                       <option value={Role.LOADER}>🚚 Warehouse Loader (सिर्फ बॉक्स लोडिंग)</option>
                       <option value={Role.DRIVER}>🚛 Fleet Driver (वैन रूट व डिलीवरी)</option>
