@@ -409,16 +409,16 @@ export const App: React.FC = () => {
     const isTargetAdmin = newUser.role === Role.ADMIN || newUser.role === Role.SUPER_ADMIN;
     if (isTargetAdmin || newUser.canAccessAdminDashboard || newUser.allowedModules?.includes('dashboard')) {
       setActiveTab('dashboard');
+    } else if (newUser.role === Role.CASHIER) {
+      setActiveTab('ledger');
     } else if (newUser.role === Role.LOADER) {
       setActiveTab('loader');
-    } else if (newUser.role === Role.CASHIER) {
-      setActiveTab('evening_settlement');
     } else if (newUser.role === Role.DRIVER) {
-      setActiveTab('delivery_boy');
+      setActiveTab('map');
     } else if (newUser.role === Role.DELIVERY_BOY) {
       setActiveTab('delivery_boy');
     } else if (newUser.role === Role.ACCOUNTANT) {
-      setActiveTab('orders');
+      setActiveTab('ledger');
     } else if (newUser.role === Role.SALESMAN) {
       setActiveTab('orders');
     } else if (newUser.allowedModules && newUser.allowedModules.length > 0) {

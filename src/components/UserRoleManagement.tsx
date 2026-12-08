@@ -177,11 +177,11 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
       case Role.ACCOUNTANT:
         return ['orders', 'trip_sheet', 'evening_settlement', 'parties', 'ledger', 'outstanding', 'reports'];
       case Role.CASHIER:
-        return ['orders', 'trip_sheet', 'evening_settlement', 'parties', 'ledger', 'outstanding', 'delivery_boy', 'reports'];
+        return ['ledger', 'outstanding', 'evening_settlement'];
       case Role.LOADER:
-        return ['loader', 'trip_sheet', 'pipeline', 'stock', 'returns'];
+        return ['loader', 'trip_sheet', 'pipeline'];
       case Role.DRIVER:
-        return ['routes', 'delivery_boy', 'map', 'pipeline'];
+        return ['map', 'delivery_boy', 'routes'];
       case Role.DELIVERY_BOY:
         return ['delivery_boy', 'map', 'ledger'];
       case Role.SALESMAN:

@@ -262,14 +262,9 @@
       "canDeleteOrders": false,
       "canExportReports": true,
       "allowedModules": [
-        "orders",
-        "trip_sheet",
-        "evening_settlement",
-        "parties",
         "ledger",
         "outstanding",
-        "delivery_boy",
-        "reports"
+        "evening_settlement"
       ]
     },
     {
@@ -287,14 +282,9 @@
       "canDeleteOrders": false,
       "canExportReports": true,
       "allowedModules": [
-        "orders",
-        "trip_sheet",
-        "evening_settlement",
-        "parties",
         "ledger",
         "outstanding",
-        "delivery_boy",
-        "reports"
+        "evening_settlement"
       ]
     },
     {
@@ -314,9 +304,7 @@
       "allowedModules": [
         "loader",
         "trip_sheet",
-        "pipeline",
-        "stock",
-        "returns"
+        "pipeline"
       ]
     },
     {
@@ -336,9 +324,7 @@
       "allowedModules": [
         "loader",
         "trip_sheet",
-        "pipeline",
-        "stock",
-        "returns"
+        "pipeline"
       ]
     },
     {
@@ -357,10 +343,9 @@
       "canDeleteOrders": false,
       "canExportReports": false,
       "allowedModules": [
-        "routes",
-        "delivery_boy",
         "map",
-        "pipeline"
+        "delivery_boy",
+        "routes"
       ]
     },
     {
@@ -379,10 +364,9 @@
       "canDeleteOrders": false,
       "canExportReports": false,
       "allowedModules": [
-        "routes",
-        "delivery_boy",
         "map",
-        "pipeline"
+        "delivery_boy",
+        "routes"
       ]
     },
     {
