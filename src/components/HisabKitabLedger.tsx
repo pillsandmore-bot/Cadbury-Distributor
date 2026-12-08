@@ -1,17 +1,24 @@
-import React, { useState } from 'react';
-import { Party, PaymentTransaction, Order } from '../types/cadbury';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Party, PaymentTransaction, Order, AppUser, Role } from '../types/cadbury';
 
 interface HisabKitabLedgerProps {
   parties: Party[];
   payments: PaymentTransaction[];
   orders: Order[];
+  currentUser?: AppUser;
   onRecordPayment: (data: {
     partyId: string;
+    orderId?: string;
+    orderNumber?: string;
+    vehicleNumber?: string;
     amount: number;
     paymentMethod: 'Cash' | 'UPI' | 'Cheque' | 'Bank Transfer' | 'Credit';
     referenceNo?: string;
     notes?: string;
     collectedBy?: string;
+    cuttingAmount?: number;
+    nsAmount?: number;
+    cutNsReason?: string;
     denominations?: {
       note500?: number;
       note200?: number;
@@ -38,10 +45,32 @@ interface HisabKitabLedgerProps {
   }) => void;
 }
 
+const normalizeCashierKey = (name?: string): string => {
+  const raw = String(name || '').toLowerCase().trim();
+  if (!raw) return '';
+  const first = raw.split(/[\s(/]+/)[0].replace(/[^a-z0-9]/g, '');
+  if (first === 'tejas' || first === 'tejash') return 'tejash';
+  if (first === 'subham' || first === 'shubham' || first === 'shubhsm') return 'shubham';
+  return first;
+};
+
+const formatBillDisplay = (orderNo?: string, invoiceNo?: string): string => {
+  const o = String(orderNo || '').trim();
+  const inv = String(invoiceNo || '').trim();
+  if (o.toUpperCase().startsWith('BILL-')) return o.toUpperCase();
+  if (/^\/?\d+$/.test(o)) return `BILL-${o.replace(/\D/g, '')}`;
+  if (inv.toUpperCase().startsWith('INV-')) {
+    const digits = inv.replace(/^INV-/i, '');
+    if (digits && (!o || o.startsWith('ORD-'))) return `BILL-${digits}`;
+  }
+  return o || inv || '-';
+};
+
 export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
   parties,
   payments,
   orders,
+  currentUser,
   onRecordPayment
 }) => {
   const [selectedPartyId, setSelectedPartyId] = useState<string>(
@@ -51,13 +80,37 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
+  // Van & Cashier Assignment Separation (Van 1 vs Van 2, Adarsh vs Tejash)
+  const isCashierUser = currentUser?.role === Role.CASHIER;
+  const lockedCashierKey = isCashierUser
+    ? normalizeCashierKey(currentUser?.name || currentUser?.username)
+    : '';
+  const [selectedVanFilter, setSelectedVanFilter] = useState<string>('ALL');
+  const [selectedCashierFilter, setSelectedCashierFilter] = useState<string>(
+    lockedCashierKey || 'ALL'
+  );
+
+  useEffect(() => {
+    if (isCashierUser && lockedCashierKey) {
+      setSelectedCashierFilter(lockedCashierKey);
+    } else if (!isCashierUser) {
+      setSelectedCashierFilter('ALL');
+    }
+  }, [isCashierUser, lockedCashierKey]);
+
   // Payment Entry Form State
   const [payPartyId, setPayPartyId] = useState<string>('');
+  const [payOrderId, setPayOrderId] = useState<string>('');
   const [payAmount, setPayAmount] = useState<string>('');
   const [payMethod, setPayMethod] = useState<'Cash' | 'UPI' | 'Cheque' | 'Bank Transfer' | 'Multi-Pay'>('UPI');
   const [payRefNo, setPayRefNo] = useState<string>('');
   const [payNotes, setPayNotes] = useState<string>('');
-  const [collectedByInput, setCollectedByInput] = useState<string>('Accountant Counter');
+  const [collectedByInput, setCollectedByInput] = useState<string>(currentUser?.name || 'Accountant Counter');
+
+  // Cutting & NS Deduction State (बिल कटिंग व माल वापसी / N/S)
+  const [cuttingAmount, setCuttingAmount] = useState<string>('');
+  const [nsAmount, setNsAmount] = useState<string>('');
+  const [cutNsReason, setCutNsReason] = useState<string>('');
 
   // Multi-Payment Split State (एक साथ Cash + UPI + Cheque + Bank)
   const [multiCash, setMultiCash] = useState<string>('');
@@ -78,7 +131,88 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
   const [note10, setNote10] = useState<number>(0);
   const [coins, setCoins] = useState<number>(0);
 
-  const selectedParty = parties.find(p => p.id === selectedPartyId) || parties[0];
+  // Available Vans & Cashiers from Orders
+  const availableVans = useMemo(() => {
+    const set = new Set<string>(['V1', 'V2']);
+    orders.forEach(o => {
+      const matchesCashier = selectedCashierFilter === 'ALL' ||
+        normalizeCashierKey(o.cashierName || o.deliveryBoyName) === selectedCashierFilter;
+      if (o.vehicleNumber && matchesCashier) {
+        set.add(o.vehicleNumber.trim());
+      }
+    });
+    return Array.from(set);
+  }, [orders, selectedCashierFilter]);
+
+  const availableCashiers = useMemo(() => {
+    const map = new Map<string, string>();
+    map.set('adarsh', 'Adarsh (Cashier)');
+    map.set('tejash', 'Tejash (Cashier)');
+    orders.forEach(o => {
+      const cName = o.cashierName || o.deliveryBoyName;
+      const key = normalizeCashierKey(cName);
+      if (key && cName) map.set(key, cName);
+    });
+    return Array.from(map.entries()).map(([key, label]) => ({ key, label }));
+  }, [orders]);
+
+  // Orders matching active Van + Cashier filter
+  const scopedOrders = useMemo(() => {
+    return orders.filter(o => {
+      const vanMatch = selectedVanFilter === 'ALL' ||
+        String(o.vehicleNumber || '').trim().toLowerCase() === selectedVanFilter.toLowerCase();
+      const cashierMatch = selectedCashierFilter === 'ALL' ||
+        normalizeCashierKey(o.cashierName || o.deliveryBoyName) === selectedCashierFilter;
+      return vanMatch && cashierMatch;
+    });
+  }, [orders, selectedVanFilter, selectedCashierFilter]);
+
+  const getPartyOrders = (partyId: string, partyName?: string) => {
+    return scopedOrders.filter(o =>
+      o.partyId === partyId ||
+      (partyName && o.partyName?.toLowerCase() === partyName.toLowerCase())
+    );
+  };
+
+  // Filtered Retail Parties list (by Van, Cashier, and Search by Name / Code / BILL-8111)
+  const filteredParties = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const isScoped = selectedVanFilter !== 'ALL' || selectedCashierFilter !== 'ALL';
+
+    return parties.filter(p => {
+      const pOrders = getPartyOrders(p.id, p.name);
+      if (isScoped && pOrders.length === 0) return false;
+
+      if (!q) return true;
+      const matchName = p.name.toLowerCase().includes(q) ||
+        p.code.toLowerCase().includes(q) ||
+        (p.mobileNumber || '').toLowerCase().includes(q);
+      if (matchName) return true;
+
+      // Search by BILL-8111, 8111, INV-8111 across party's orders or payments
+      const allPartyOrders = orders.filter(o => o.partyId === p.id || o.partyName?.toLowerCase() === p.name.toLowerCase());
+      const matchBill = allPartyOrders.some(o =>
+        (o.orderNumber || '').toLowerCase().includes(q) ||
+        (o.invoiceNumber || '').toLowerCase().includes(q) ||
+        formatBillDisplay(o.orderNumber, o.invoiceNumber).toLowerCase().includes(q)
+      );
+      if (matchBill) return true;
+
+      const matchPayRef = payments.some(tx =>
+        tx.partyId === p.id && (
+          (tx.orderNumber || '').toLowerCase().includes(q) ||
+          (tx.referenceNo || '').toLowerCase().includes(q)
+        )
+      );
+      return matchPayRef;
+    });
+  }, [parties, orders, payments, scopedOrders, searchQuery, selectedVanFilter, selectedCashierFilter]);
+
+  const selectedParty = filteredParties.find(p => p.id === selectedPartyId) || filteredParties[0] || null;
+  const selectedPartyOrders = useMemo(() => {
+    if (!selectedParty) return [];
+    return getPartyOrders(selectedParty.id, selectedParty.name);
+  }, [selectedParty, scopedOrders]);
 
   // Payments for selected party
   const partyLedgerTransactions = payments.filter(
@@ -88,15 +222,25 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
   const totalDebit = partyLedgerTransactions.reduce((sum, t) => sum + (t.debitAmount || 0), 0);
   const totalCredit = partyLedgerTransactions.reduce((sum, t) => sum + (t.creditAmount || 0), 0);
 
-  // Daily Collection Stats (Today)
+  // Daily Collection Stats (Today) - respects active Van / Cashier scope when filtered
   const todayStr = new Date().toISOString().split('T')[0];
-  const todayTransactions = payments.filter(p => p.date === todayStr && p.type === 'RECEIPT');
+  const scopedPartyIds = useMemo(() => new Set(filteredParties.map(p => p.id)), [filteredParties]);
+  const todayTransactions = payments.filter(p => {
+    if (p.date !== todayStr || p.type !== 'RECEIPT') return false;
+    if (selectedVanFilter !== 'ALL' && p.vehicleNumber) {
+      return p.vehicleNumber.trim().toLowerCase() === selectedVanFilter.toLowerCase();
+    }
+    if (selectedCashierFilter !== 'ALL') {
+      return normalizeCashierKey(p.collectedBy) === selectedCashierFilter || scopedPartyIds.has(p.partyId);
+    }
+    return true;
+  });
   const totalDailyCollected = todayTransactions.reduce((acc, t) => acc + t.creditAmount, 0);
   const cashDaily = todayTransactions.filter(t => t.paymentMethod === 'Cash').reduce((acc, t) => acc + t.creditAmount, 0);
   const upiDaily = todayTransactions.filter(t => t.paymentMethod === 'UPI').reduce((acc, t) => acc + t.creditAmount, 0);
   const chequeDaily = todayTransactions.filter(t => t.paymentMethod === 'Cheque').reduce((acc, t) => acc + t.creditAmount, 0);
 
-  const totalMarketOutstanding = parties.reduce((sum, p) => sum + (p.currentOutstanding || 0), 0);
+  const totalMarketOutstanding = filteredParties.reduce((sum, p) => sum + (p.currentOutstanding || 0), 0);
 
   // Cash Denomination auto calculator
   const updateDenomination = (
@@ -180,13 +324,41 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
     (Number(multiBank) || 0);
 
   const selectedPayParty = parties.find(p => p.id === payPartyId);
-  const selectedPayPending = selectedPayParty?.currentOutstanding || 0;
+  const payPartyBills = useMemo(() => {
+    if (!selectedPayParty) return [];
+    const list = getPartyOrders(selectedPayParty.id, selectedPayParty.name);
+    if (list.length > 0) return list;
+    return orders.filter(o => o.partyId === selectedPayParty.id || o.partyName?.toLowerCase() === selectedPayParty.name.toLowerCase());
+  }, [selectedPayParty, orders, scopedOrders]);
 
-  const handleOpenPayment = (partyId?: string) => {
-    setPayPartyId(partyId || selectedPartyId);
+  const selectedPayBill = payPartyBills.find(o => o.id === payOrderId) || payPartyBills[0];
+  const basePendingForBill = selectedPayBill
+    ? (selectedPayBill.pendingAmount !== undefined ? selectedPayBill.pendingAmount : selectedPayBill.totalBill)
+    : (selectedPayParty?.currentOutstanding || 0);
+
+  const cuttingNum = Math.max(0, Number(cuttingAmount) || 0);
+  const nsNum = Math.max(0, Number(nsAmount) || 0);
+  const netPayableAfterCutNs = Math.max(0, basePendingForBill - cuttingNum - nsNum);
+  const selectedPayPending = netPayableAfterCutNs;
+
+  const handleOpenPayment = (partyId?: string, orderId?: string) => {
+    const targetPartyId = partyId || selectedParty?.id || selectedPartyId;
+    setPayPartyId(targetPartyId);
+    const pObj = parties.find(p => p.id === targetPartyId);
+    const matchingBills = pObj ? getPartyOrders(pObj.id, pObj.name) : [];
+    const chosenOrder = (orderId ? matchingBills.find(o => o.id === orderId) : matchingBills.find(o => (o.pendingAmount ?? o.totalBill) > 0)) || matchingBills[0];
+    setPayOrderId(chosenOrder?.id || '');
     setPayAmount('');
+    setCuttingAmount('');
+    setNsAmount('');
+    setCutNsReason('');
     setPayRefNo(`RCPT/${Date.now().toString().slice(-6)}`);
-    setPayNotes('Counter payment receipt');
+    setPayNotes(chosenOrder ? `Bill ${formatBillDisplay(chosenOrder.orderNumber, chosenOrder.invoiceNumber)} Collection` : 'Counter payment receipt');
+    setCollectedByInput(
+      currentUser?.role === Role.CASHIER
+        ? currentUser.name
+        : (chosenOrder?.cashierName || currentUser?.name || 'Accountant Counter')
+    );
     resetDenomination();
     resetMultiPayment();
     setIsPaymentModalOpen(true);
@@ -199,8 +371,13 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
       return;
     }
 
+    const totalCutNs = cuttingNum + nsNum;
     const cashDenominations = (note500 + note200 + note100 + note50 + note20 + note10 + coins) > 0
       ? { note500, note200, note100, note50, note20, note10, coins }
+      : undefined;
+
+    const billDisplayNo = selectedPayBill
+      ? formatBillDisplay(selectedPayBill.orderNumber, selectedPayBill.invoiceNumber)
       : undefined;
 
     if (payMethod === 'Multi-Pay') {
@@ -241,18 +418,24 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
         });
       }
 
-      if (splitPayments.length === 0) {
-        alert('कृपया कम से कम एक पेमेंट मोड (Cash, UPI, Cheque या Bank) में रकम दर्ज करें');
+      if (splitPayments.length === 0 && totalCutNs <= 0) {
+        alert('कृपया कम से कम एक पेमेंट मोड (Cash, UPI, Cheque, Bank) या Cutting/NS में रकम दर्ज करें');
         return;
       }
 
       onRecordPayment({
         partyId: payPartyId,
+        orderId: selectedPayBill?.id,
+        orderNumber: billDisplayNo,
+        vehicleNumber: selectedPayBill?.vehicleNumber,
         amount: multiTotalAmount,
-        paymentMethod: splitPayments[0].paymentMethod,
+        paymentMethod: splitPayments[0]?.paymentMethod || 'Credit',
         referenceNo: payRefNo,
         notes: payNotes,
         collectedBy: collectedByInput,
+        cuttingAmount: cuttingNum,
+        nsAmount: nsNum,
+        cutNsReason: cutNsReason.trim() || undefined,
         denominations: cashDenominations,
         splitPayments
       });
@@ -261,18 +444,25 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
       return;
     }
 
-    if (!payAmount || Number(payAmount) <= 0) {
-      alert('Please select party and enter valid amount');
+    const singleAmt = Number(payAmount) || 0;
+    if (singleAmt <= 0 && totalCutNs <= 0) {
+      alert('कृपया पेमेंट रकम या Cutting/NS रकम दर्ज करें');
       return;
     }
 
     onRecordPayment({
       partyId: payPartyId,
-      amount: Number(payAmount),
-      paymentMethod: payMethod,
+      orderId: selectedPayBill?.id,
+      orderNumber: billDisplayNo,
+      vehicleNumber: selectedPayBill?.vehicleNumber,
+      amount: singleAmt,
+      paymentMethod: singleAmt > 0 ? payMethod : 'Credit',
       referenceNo: payRefNo,
       notes: payNotes,
       collectedBy: collectedByInput,
+      cuttingAmount: cuttingNum,
+      nsAmount: nsNum,
+      cutNsReason: cutNsReason.trim() || undefined,
       denominations: payMethod === 'Cash' ? cashDenominations : undefined
     });
 
@@ -355,46 +545,162 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
         </div>
       </div>
 
+      {/* Van 1 / Van 2 & Cashier-Wise Separation Bar */}
+      <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        {/* Van Selector */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-black text-slate-600 uppercase mr-1 flex items-center gap-1">
+            <i className="fa-solid fa-truck text-cadbury-700"></i> Van Filter:
+          </span>
+          <button
+            type="button"
+            onClick={() => setSelectedVanFilter('ALL')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+              selectedVanFilter === 'ALL'
+                ? 'bg-cadbury-900 text-white border-cadbury-900 shadow-sm'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            {isCashierUser ? 'All My Vans' : 'All Vans'}
+          </button>
+          {availableVans.map(van => (
+            <button
+              key={van}
+              type="button"
+              onClick={() => setSelectedVanFilter(van)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                selectedVanFilter === van
+                  ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              🚚 {van}
+            </button>
+          ))}
+        </div>
+
+        {/* Cashier Filter (Locked when logged in as Cashier) */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-black text-slate-600 uppercase mr-1 flex items-center gap-1">
+            <i className="fa-solid fa-user-tie text-purple-700"></i> Cashier:
+          </span>
+          {isCashierUser ? (
+            <div className="px-3 py-1.5 rounded-xl text-xs font-black bg-purple-100 text-purple-900 border border-purple-300 flex items-center gap-1.5">
+              <i className="fa-solid fa-lock text-purple-700 text-[10px]"></i>
+              <span>{currentUser?.name} (सिर्फ आपकी असाइन वैन/बिल)</span>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setSelectedCashierFilter('ALL')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                  selectedCashierFilter === 'ALL'
+                    ? 'bg-purple-800 text-white border-purple-800 shadow-sm'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                All Cashiers
+              </button>
+              {availableCashiers.map(c => (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => setSelectedCashierFilter(c.key)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                    selectedCashierFilter === c.key
+                      ? 'bg-purple-700 text-white border-purple-700 shadow-sm'
+                      : 'bg-purple-50 text-purple-900 border-purple-200 hover:bg-purple-100'
+                  }`}
+                >
+                  👤 {c.label}
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+      </div>
+
       {/* Main Split: Party Selector & Ledger Statement */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left Side: Party Directory & Balances */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
           <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-            <h3 className="text-sm font-bold text-slate-800">Retail Parties ({parties.length})</h3>
-            <span className="text-[11px] text-slate-400">Select to view ledger</span>
+            <h3 className="text-sm font-bold text-slate-800">Retail Parties ({filteredParties.length})</h3>
+            <span className="text-[11px] text-slate-400">Bill No. / Party चुनें</span>
           </div>
 
           <div className="relative">
             <i className="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
             <input
               type="text"
-              placeholder="Search party..."
+              placeholder="Search Party या BILL-8111..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-emerald-500 focus:outline-none"
             />
           </div>
 
-          <div className="space-y-1.5 overflow-y-auto max-h-[500px] pr-1">
-            {parties
-              .filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase()))
-              .map((p) => {
+          <div className="space-y-1.5 overflow-y-auto max-h-[540px] pr-1">
+            {filteredParties.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-400 italic bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                इस Van / Cashier के लिए अभी कोई बिल या पार्टी असाइन नहीं है।
+              </div>
+            ) : (
+              filteredParties.map((p) => {
                 const isSelected = selectedParty && p.id === selectedParty.id;
+                const pOrders = getPartyOrders(p.id, p.name);
+                const billTags = pOrders.map(o => formatBillDisplay(o.orderNumber, o.invoiceNumber));
+                const totalPaidParty = pOrders.reduce((s, o) => s + (o.paidAmount || 0), 0);
+                const totalCutNsParty = pOrders.reduce((s, o) => s + ((o as any).cuttingAmount || 0) + ((o as any).nsAmount || 0), 0);
+                const vanTag = pOrders[0]?.vehicleNumber;
+                const cashierTag = pOrders[0]?.cashierName;
+
                 return (
                   <button
                     key={p.id}
                     onClick={() => setSelectedPartyId(p.id)}
-                    className={`w-full text-left p-3 rounded-xl border transition-all flex items-center justify-between ${
+                    className={`w-full text-left p-3 rounded-xl border transition-all flex items-start justify-between gap-2 ${
                       isSelected
                         ? 'bg-emerald-50 border-emerald-300 ring-2 ring-emerald-500'
                         : 'bg-slate-50/50 hover:bg-slate-100 border-slate-200'
                     }`}
                   >
-                    <div>
-                      <div className="font-bold text-xs text-slate-800">{p.name}</div>
-                      <div className="text-[10px] text-slate-500">{p.area} • {p.mobileNumber}</div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="font-bold text-xs text-slate-800 truncate">{p.name}</div>
+                      {billTags.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {billTags.slice(0, 3).map((bTag, bIdx) => (
+                            <span
+                              key={bIdx}
+                              className="px-1.5 py-0.5 bg-indigo-100 text-indigo-900 border border-indigo-200 rounded font-mono font-black text-[10px]"
+                            >
+                              {bTag}
+                            </span>
+                          ))}
+                          {vanTag && (
+                            <span className="px-1.5 py-0.5 bg-amber-100 text-amber-900 rounded font-bold text-[9.5px]">
+                              {vanTag}
+                            </span>
+                          )}
+                          {cashierTag && (
+                            <span className="px-1.5 py-0.5 bg-purple-100 text-purple-900 rounded font-bold text-[9.5px] truncate max-w-[95px]">
+                              {cashierTag.split(' ')[0]}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <div className="text-[10px] text-slate-500 truncate">
+                        {p.area} • {p.mobileNumber}
+                        {totalPaidParty > 0 && (
+                          <span className="ml-1.5 text-emerald-700 font-bold">• Paid: ₹{totalPaidParty.toLocaleString('en-IN')}</span>
+                        )}
+                        {totalCutNsParty > 0 && (
+                          <span className="ml-1.5 text-amber-700 font-bold">• Cut/NS: ₹{totalCutNsParty.toLocaleString('en-IN')}</span>
+                        )}
+                      </div>
                     </div>
-                    <div className="text-right">
+                    <div className="text-right flex-shrink-0">
                       <div
                         className={`font-black text-xs ${
                           p.currentOutstanding > 0 ? 'text-red-600' : 'text-emerald-600'
@@ -406,7 +712,8 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
                     </div>
                   </button>
                 );
-              })}
+              })
+            )}
           </div>
         </div>
 
@@ -474,14 +781,84 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
               </div>
             </div>
 
+            {/* Party Bill-Wise Status (BILL-XXXX, Van, Cashier, Paid, Cut/NS) */}
+            {selectedPartyOrders.length > 0 && (
+              <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black text-indigo-950 uppercase flex items-center gap-1.5">
+                    <i className="fa-solid fa-file-invoice text-indigo-600"></i>
+                    पार्टी के बिल (Bill-Wise Payment, Cutting & NS)
+                  </span>
+                  <span className="text-[10px] text-indigo-700 font-bold">
+                    {selectedPartyOrders.length} Bill(s)
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {selectedPartyOrders.map(ord => {
+                    const bNo = formatBillDisplay(ord.orderNumber, ord.invoiceNumber);
+                    const cutAmt = (ord as any).cuttingAmount || 0;
+                    const nsAmt = (ord as any).nsAmount || 0;
+                    const paidAmt = ord.paidAmount || 0;
+                    const pendAmt = ord.pendingAmount !== undefined ? ord.pendingAmount : Math.max(0, ord.totalBill - paidAmt - cutAmt - nsAmt);
+                    return (
+                      <div
+                        key={ord.id}
+                        className="bg-white p-2.5 rounded-lg border border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 bg-indigo-900 text-white font-mono font-black rounded text-[11px]">
+                            {bNo}
+                          </span>
+                          <span className="px-1.5 py-0.5 bg-amber-100 text-amber-900 rounded font-bold text-[10px]">
+                            🚚 {ord.vehicleNumber || 'V1'}
+                          </span>
+                          <span className="px-1.5 py-0.5 bg-purple-100 text-purple-900 rounded font-bold text-[10px]">
+                            👤 {ord.cashierName || 'Cashier'}
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            {ord.orderDate}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3">
+                          <div className="text-[11px]">
+                            <span className="text-slate-500">Bill: </span>
+                            <strong className="text-slate-900">₹{(ord.totalBill ?? 0).toLocaleString('en-IN')}</strong>
+                          </div>
+                          {(cutAmt > 0 || nsAmt > 0) && (
+                            <div className="text-[11px] text-amber-700 font-bold">
+                              Cut/NS: ₹{(cutAmt + nsAmt).toLocaleString('en-IN')}
+                            </div>
+                          )}
+                          <div className="text-[11px] text-emerald-700 font-bold">
+                            Paid: ₹{paidAmt.toLocaleString('en-IN')}
+                          </div>
+                          <div className={`text-[11px] font-black ${pendAmt > 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+                            Due: ₹{pendAmt.toLocaleString('en-IN')}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenPayment(selectedParty.id, ord.id)}
+                            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] rounded-lg shadow-xs"
+                          >
+                            Collect / Cut / NS
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Ledger Transactions Table */}
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-100 text-[10px] uppercase font-bold text-slate-500">
                   <tr>
                     <th className="p-2.5">Date</th>
-                    <th className="p-2.5">Type & Ref</th>
-                    <th className="p-2.5">Mode</th>
+                    <th className="p-2.5">Bill No / Type & Ref</th>
+                    <th className="p-2.5">Mode / Staff</th>
                     <th className="p-2.5 text-right text-red-600">Debit (Invoice)</th>
                     <th className="p-2.5 text-right text-emerald-600">Credit (Payment)</th>
                     <th className="p-2.5 text-right">Balance</th>
@@ -495,35 +872,73 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    partyLedgerTransactions.map((tx) => (
-                      <tr key={tx.id} className="hover:bg-slate-50">
-                        <td className="p-2.5 text-slate-600 whitespace-nowrap">{tx.date}</td>
-                        <td className="p-2.5">
-                          <span
-                            className={`font-bold ${
-                              tx.type === 'INVOICE' ? 'text-red-700' : 'text-emerald-700'
-                            }`}
-                          >
-                            {tx.type}
-                          </span>
-                          <div className="text-[10px] text-slate-400">{tx.referenceNo}</div>
-                        </td>
-                        <td className="p-2.5 font-semibold text-slate-700">{tx.paymentMethod}</td>
-                        <td className="p-2.5 text-right font-bold text-red-600">
-                          {tx.debitAmount > 0 ? `₹${(tx.debitAmount ?? 0).toLocaleString('en-IN')}` : '-'}
-                        </td>
-                        <td className="p-2.5 text-right font-bold text-emerald-600">
-                          {tx.creditAmount > 0 ? `₹${(tx.creditAmount ?? 0).toLocaleString('en-IN')}` : '-'}
-                        </td>
-                        <td className="p-2.5 text-right font-black text-slate-900">
-                          ₹{(tx.runningBalance ?? 0).toLocaleString('en-IN')}
-                        </td>
-                      </tr>
-                    ))
+                    partyLedgerTransactions.map((tx) => {
+                      const txBillTag = (tx.orderNumber || (tx.type === 'INVOICE' && tx.referenceNo))
+                        ? formatBillDisplay(tx.orderNumber, tx.referenceNo)
+                        : '';
+                      return (
+                        <tr key={tx.id} className="hover:bg-slate-50">
+                          <td className="p-2.5 text-slate-600 whitespace-nowrap">{tx.date}</td>
+                          <td className="p-2.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {txBillTag && txBillTag !== '-' && (
+                                <span className="px-1.5 py-0.5 bg-indigo-100 text-indigo-900 border border-indigo-200 rounded font-mono font-black text-[10px]">
+                                  {txBillTag}
+                                </span>
+                              )}
+                              {tx.vehicleNumber && (
+                                <span className="px-1.5 py-0.5 bg-amber-100 text-amber-900 rounded font-bold text-[9.5px]">
+                                  {tx.vehicleNumber}
+                                </span>
+                              )}
+                              <span
+                                className={`font-bold ${
+                                  tx.type === 'INVOICE'
+                                    ? 'text-red-700'
+                                    : tx.type === 'RETURN'
+                                      ? 'text-amber-700'
+                                      : 'text-emerald-700'
+                                }`}
+                              >
+                                {tx.type === 'RETURN' ? 'CUTTING / NS' : tx.type}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-slate-400 font-mono mt-0.5">{tx.referenceNo}</div>
+                            {tx.notes && (
+                              <div className="text-[10px] text-slate-600 italic mt-0.5">{tx.notes}</div>
+                            )}
+                          </td>
+                          <td className="p-2.5">
+                            <div className="font-semibold text-slate-700">{tx.paymentMethod}</div>
+                            {tx.collectedBy && (
+                              <div className="text-[10px] text-slate-400">{tx.collectedBy}</div>
+                            )}
+                          </td>
+                          <td className="p-2.5 text-right font-bold text-red-600">
+                            {tx.debitAmount > 0 ? `₹${(tx.debitAmount ?? 0).toLocaleString('en-IN')}` : '-'}
+                          </td>
+                          <td className="p-2.5 text-right font-bold text-emerald-600">
+                            {tx.creditAmount > 0 ? `₹${(tx.creditAmount ?? 0).toLocaleString('en-IN')}` : '-'}
+                          </td>
+                          <td className="p-2.5 text-right font-black text-slate-900">
+                            ₹{(tx.runningBalance ?? 0).toLocaleString('en-IN')}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
             </div>
+          </div>
+        )}
+        {!selectedParty && (
+          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm p-10 text-center space-y-2 flex flex-col items-center justify-center">
+            <i className="fa-solid fa-file-invoice-dollar text-3xl text-slate-300"></i>
+            <h4 className="font-bold text-slate-700 text-sm">कोई पार्टी या बिल नहीं मिला</h4>
+            <p className="text-xs text-slate-400 max-w-md">
+              चुने गए Van ({selectedVanFilter}) या Cashier के लिए अभी कोई बिल असाइन नहीं है, या Search बॉक्स साफ़ करें।
+            </p>
           </div>
         )}
       </div>
@@ -553,16 +968,122 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
                 <select
                   required
                   value={payPartyId}
-                  onChange={(e) => setPayPartyId(e.target.value)}
+                  onChange={(e) => {
+                    const nextPId = e.target.value;
+                    setPayPartyId(nextPId);
+                    const pObj = parties.find(p => p.id === nextPId);
+                    const pBills = pObj ? getPartyOrders(pObj.id, pObj.name) : [];
+                    const firstPending = pBills.find(o => (o.pendingAmount ?? o.totalBill) > 0) || pBills[0];
+                    setPayOrderId(firstPending?.id || '');
+                    setCuttingAmount('');
+                    setNsAmount('');
+                  }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold text-slate-800"
                 >
                   <option value="">-- Choose Party --</option>
-                  {parties.map(p => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} (Pending: ₹{p.currentOutstanding})
-                    </option>
-                  ))}
+                  {filteredParties.map(p => {
+                    const pBills = getPartyOrders(p.id, p.name);
+                    const billsStr = pBills.map(o => formatBillDisplay(o.orderNumber, o.invoiceNumber)).join(', ');
+                    return (
+                      <option key={p.id} value={p.id}>
+                        {p.name}{billsStr ? ` [${billsStr}]` : ''} (Pending: ₹{p.currentOutstanding})
+                      </option>
+                    );
+                  })}
                 </select>
+              </div>
+
+              {/* Select Specific Bill No (e.g. BILL-8111) */}
+              {payPartyBills.length > 0 && (
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">
+                    Select Bill No (बिल नंबर चुनें)
+                  </label>
+                  <select
+                    value={selectedPayBill?.id || ''}
+                    onChange={(e) => {
+                      setPayOrderId(e.target.value);
+                      const chosen = payPartyBills.find(o => o.id === e.target.value);
+                      if (chosen) {
+                        setPayNotes(`Bill ${formatBillDisplay(chosen.orderNumber, chosen.invoiceNumber)} Collection`);
+                      }
+                    }}
+                    className="w-full px-3 py-2 border border-indigo-300 bg-indigo-50/50 rounded-lg font-bold text-indigo-950 font-mono text-xs"
+                  >
+                    {payPartyBills.map(o => {
+                      const bTag = formatBillDisplay(o.orderNumber, o.invoiceNumber);
+                      const pAmt = o.pendingAmount !== undefined ? o.pendingAmount : o.totalBill;
+                      return (
+                        <option key={o.id} value={o.id}>
+                          {bTag} ({o.vehicleNumber || 'V1'} • {o.cashierName || 'Cashier'}) — Bill: ₹{o.totalBill} | Due: ₹{pAmt}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              )}
+
+              {/* Cutting & NS (Return / Non-Supply) Deduction Panel */}
+              <div className="bg-amber-50/80 p-3 rounded-xl border border-amber-300 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-black text-amber-950 text-xs flex items-center gap-1.5">
+                    <i className="fa-solid fa-scissors text-amber-700"></i>
+                    Bill Cutting & NS (कटिंग / माल वापसी कटौती)
+                  </span>
+                  <span className="text-[10px] font-bold text-amber-800">
+                    Bill Due: ₹{basePendingForBill.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-700 block mb-0.5">Cutting (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="0"
+                      value={cuttingAmount}
+                      onChange={(e) => setCuttingAmount(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-amber-300 bg-white rounded-lg font-bold text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-700 block mb-0.5">NS / Return (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="0"
+                      value={nsAmount}
+                      onChange={(e) => setNsAmount(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-amber-300 bg-white rounded-lg font-bold text-slate-900"
+                    />
+                  </div>
+                </div>
+                {(cuttingNum > 0 || nsNum > 0) && (
+                  <input
+                    type="text"
+                    placeholder="Cutting / NS वजह लिखें (उदा. 2 Box Short / Shop Closed NS)..."
+                    value={cutNsReason}
+                    onChange={(e) => setCutNsReason(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-amber-300 bg-white rounded-lg text-[11px]"
+                  />
+                )}
+                <div className="bg-white p-2 rounded-lg border border-amber-200 flex items-center justify-between text-xs">
+                  <div>
+                    <span className="text-[10px] text-slate-500 block">Net Payable (कटिंग/NS घटाकर लेना है):</span>
+                    <strong className="text-sm font-black text-emerald-700">
+                      ₹{netPayableAfterCutNs.toLocaleString('en-IN')}
+                    </strong>
+                  </div>
+                  {payMethod !== 'Multi-Pay' && (
+                    <button
+                      type="button"
+                      onClick={() => setPayAmount(netPayableAfterCutNs.toString())}
+                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] rounded-lg"
+                    >
+                      Fill ₹{netPayableAfterCutNs.toLocaleString('en-IN')}
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div>
@@ -977,11 +1498,12 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
               ) : (
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">
-                    Amount Received (₹) * {payMethod === 'Cash' && <span className="text-amber-600 text-[10px] font-normal">(Notes se automatic total hota hai)</span>}
+                    Amount Received (₹) {(cuttingNum > 0 || nsNum > 0) ? '(या 0 रखें अगर पूरा NS है)' : '*'} {payMethod === 'Cash' && <span className="text-amber-600 text-[10px] font-normal">(Notes se automatic total hota hai)</span>}
                   </label>
                   <input
                     type="number"
-                    required
+                    min="0"
+                    required={cuttingNum === 0 && nsNum === 0}
                     placeholder="Enter amount"
                     value={payAmount}
                     onChange={(e) => setPayAmount(e.target.value)}
@@ -1203,28 +1725,37 @@ export const HisabKitabLedger: React.FC<HisabKitabLedgerProps> = ({
                         </td>
                       </tr>
                     ) : (
-                      partyLedgerTransactions.map((tx) => (
-                        <tr key={tx.id} className="hover:bg-slate-50/50">
-                          <td className="p-2.5 font-mono text-[11px] text-slate-600 whitespace-nowrap">{tx.date}</td>
-                          <td className="p-2.5">
-                            <div className="font-bold text-slate-900">{tx.type}</div>
-                            <div className="text-[10px] text-slate-500 font-mono">{tx.referenceNo}</div>
-                            {tx.notes && (
-                              <div className="text-[10px] text-slate-500 italic mt-0.5">{tx.notes}</div>
-                            )}
-                          </td>
-                          <td className="p-2.5 font-semibold text-slate-700">{tx.paymentMethod}</td>
-                          <td className="p-2.5 text-right font-bold text-red-600">
-                            {tx.debitAmount > 0 ? `₹${(tx.debitAmount ?? 0).toLocaleString('en-IN')}` : '-'}
-                          </td>
-                          <td className="p-2.5 text-right font-bold text-emerald-600">
-                            {tx.creditAmount > 0 ? `₹${(tx.creditAmount ?? 0).toLocaleString('en-IN')}` : '-'}
-                          </td>
-                          <td className="p-2.5 text-right font-black text-slate-900">
-                            ₹{(tx.runningBalance ?? 0).toLocaleString('en-IN')}
-                          </td>
-                        </tr>
-                      ))
+                      partyLedgerTransactions.map((tx) => {
+                        const txBillTag = (tx.orderNumber || (tx.type === 'INVOICE' && tx.referenceNo))
+                          ? formatBillDisplay(tx.orderNumber, tx.referenceNo)
+                          : '';
+                        return (
+                          <tr key={tx.id} className="hover:bg-slate-50/50">
+                            <td className="p-2.5 font-mono text-[11px] text-slate-600 whitespace-nowrap">{tx.date}</td>
+                            <td className="p-2.5">
+                              <div className="font-bold text-slate-900">
+                                {txBillTag && txBillTag !== '-' ? `${txBillTag} • ` : ''}
+                                {tx.type === 'RETURN' ? 'CUTTING / NS' : tx.type}
+                                {tx.vehicleNumber ? ` (${tx.vehicleNumber})` : ''}
+                              </div>
+                              <div className="text-[10px] text-slate-500 font-mono">{tx.referenceNo}</div>
+                              {tx.notes && (
+                                <div className="text-[10px] text-slate-500 italic mt-0.5">{tx.notes}</div>
+                              )}
+                            </td>
+                            <td className="p-2.5 font-semibold text-slate-700">{tx.paymentMethod}</td>
+                            <td className="p-2.5 text-right font-bold text-red-600">
+                              {tx.debitAmount > 0 ? `₹${(tx.debitAmount ?? 0).toLocaleString('en-IN')}` : '-'}
+                            </td>
+                            <td className="p-2.5 text-right font-bold text-emerald-600">
+                              {tx.creditAmount > 0 ? `₹${(tx.creditAmount ?? 0).toLocaleString('en-IN')}` : '-'}
+                            </td>
+                            <td className="p-2.5 text-right font-black text-slate-900">
+                              ₹{(tx.runningBalance ?? 0).toLocaleString('en-IN')}
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                   <tfoot className="bg-slate-50 font-bold border-t-2 border-slate-300 text-xs">

@@ -460,11 +460,11 @@ async function startServer() {
       paymentStatus: 'Pending',
       paidAmount: 0,
       pendingAmount: Number(req.body.totalBill) || 0,
-      vehicleNumber: req.body.vehicleNumber || 'MH 02 EK 4589',
-      driverName: req.body.driverName || 'Santosh Yadav',
-      loaderName: req.body.loaderName || 'Ramesh Kumar',
-      cashierName: req.body.cashierName || req.body.deliveryBoyName || 'Suresh Patil',
-      deliveryBoyName: req.body.cashierName || req.body.deliveryBoyName || 'Suresh Patil'
+      vehicleNumber: req.body.vehicleNumber || 'V1',
+      driverName: req.body.driverName || 'Santosh',
+      loaderName: req.body.loaderName || 'Shubham (LDR)',
+      cashierName: req.body.cashierName || req.body.deliveryBoyName || 'Adarsh (Cashier)',
+      deliveryBoyName: req.body.cashierName || req.body.deliveryBoyName || 'Adarsh (Cashier)'
     };
 
     const party = store.parties.find(p => p.id === newOrder.partyId);
@@ -505,6 +505,7 @@ async function startServer() {
       partyName: newOrder.partyName,
       orderId: newOrder.id,
       orderNumber: newOrder.orderNumber,
+      vehicleNumber: newOrder.vehicleNumber,
       date: newOrder.orderDate,
       type: 'INVOICE',
       paymentMethod: 'Credit',
@@ -696,10 +697,10 @@ async function startServer() {
           paidAmount: ordData.paidAmount || 0,
           pendingAmount: ordData.pendingAmount !== undefined ? ordData.pendingAmount : totalBill,
           vehicleNumber: ordData.vehicleNumber || 'V1',
-          driverName: ordData.driverName || 'Santosh Yadav',
-          loaderName: ordData.loaderName || 'subham (LDR)',
-          cashierName: ordData.cashierName || ordData.deliveryBoyName || 'tejas (Cashier)',
-          deliveryBoyName: ordData.cashierName || ordData.deliveryBoyName || 'tejas (Cashier)',
+          driverName: ordData.driverName || 'Santosh',
+          loaderName: ordData.loaderName || 'Shubham (LDR)',
+          cashierName: ordData.cashierName || ordData.deliveryBoyName || 'Adarsh (Cashier)',
+          deliveryBoyName: ordData.cashierName || ordData.deliveryBoyName || 'Adarsh (Cashier)',
           billType: ordData.billType || (ordData.paymentMode === 'CREDIT' ? 'CREDIT' : 'CASH'),
           loadNumber: ordData.loadNumber || '193',
           salesmanCode: ordData.salesmanCode || ordData.sman || 'KR101'
@@ -737,6 +738,7 @@ async function startServer() {
           partyName: newOrder.partyName,
           orderId: newOrder.id,
           orderNumber: newOrder.orderNumber,
+          vehicleNumber: newOrder.vehicleNumber,
           date: newOrder.orderDate,
           type: 'INVOICE',
           paymentMethod: 'Credit',
@@ -1153,20 +1155,83 @@ async function startServer() {
   });
 
   app.post("/api/cadbury/payments", (req, res) => {
-    const { partyId, amount, paymentMethod, referenceNo, notes, collectedBy, splitPayments } = req.body;
+    const {
+      partyId,
+      orderId,
+      orderNumber,
+      vehicleNumber,
+      amount,
+      paymentMethod,
+      referenceNo,
+      notes,
+      collectedBy,
+      splitPayments,
+      cuttingAmount,
+      nsAmount,
+      cutNsReason
+    } = req.body;
+
     const party = store.parties.find(p => p.id === partyId);
     if (!party) return res.status(404).json({ error: "Party not found" });
 
+    const matchedOrder = store.orders.find(o =>
+      (orderId && o.id === orderId) ||
+      (orderNumber && o.orderNumber === orderNumber)
+    );
+
+    const resolvedOrderId = matchedOrder?.id || orderId;
+    const resolvedOrderNumber = matchedOrder?.orderNumber || orderNumber;
+    const resolvedVehicle = matchedOrder?.vehicleNumber || vehicleNumber;
+    const baseDate = req.body.date || new Date().toISOString().split('T')[0];
+    const baseRef = referenceNo || `RCPT-${Date.now().toString().slice(-6)}`;
+    const cuttingVal = Math.max(0, Number(cuttingAmount) || 0);
+    const nsVal = Math.max(0, Number(nsAmount) || 0);
+    const totalCutNs = cuttingVal + nsVal;
+
+    const createdPayments: PaymentTransaction[] = [];
+
+    // 1. Record Cutting / NS deduction first if present
+    if (totalCutNs > 0) {
+      party.currentOutstanding = Math.max(0, party.currentOutstanding - totalCutNs);
+      const cutNsParts: string[] = [];
+      if (cuttingVal > 0) cutNsParts.push(`Cutting: ₹${cuttingVal.toLocaleString('en-IN')}`);
+      if (nsVal > 0) cutNsParts.push(`NS/Return: ₹${nsVal.toLocaleString('en-IN')}`);
+      if (cutNsReason) cutNsParts.push(String(cutNsReason).trim());
+
+      const cutNsTx: PaymentTransaction = {
+        id: `pay-cut-${Date.now()}`,
+        partyId,
+        partyName: party.name,
+        orderId: resolvedOrderId,
+        orderNumber: resolvedOrderNumber,
+        vehicleNumber: resolvedVehicle,
+        date: baseDate,
+        type: 'RETURN',
+        paymentMethod: 'Credit',
+        referenceNo: `CUT-NS/${resolvedOrderNumber || baseRef}`,
+        debitAmount: 0,
+        creditAmount: totalCutNs,
+        runningBalance: party.currentOutstanding,
+        collectedBy: collectedBy || 'Cashier',
+        notes: `${cutNsParts.join(' | ')}${resolvedOrderNumber ? ` (${resolvedOrderNumber})` : ''}`,
+        cuttingAmount: cuttingVal,
+        nsAmount: nsVal
+      };
+      store.payments.push(cutNsTx);
+      createdPayments.push(cutNsTx);
+    }
+
+    // 2. Record Cash / UPI / Cheque / Bank payments (split or single)
     const validSplits = Array.isArray(splitPayments)
       ? splitPayments.filter((s: any) => Number(s.amount) > 0)
       : [];
 
+    let totalPaidNow = 0;
+
     if (validSplits.length > 0) {
-      const baseDate = req.body.date || new Date().toISOString().split('T')[0];
-      const baseRef = referenceNo || `RCPT-${Date.now().toString().slice(-6)}`;
       const totalMulti = validSplits.reduce((sum: number, s: any) => sum + (Number(s.amount) || 0), 0);
+      totalPaidNow = totalMulti;
       const summaryLabel = validSplits.map((s: any) => `${s.paymentMethod}: ₹${Number(s.amount).toLocaleString('en-IN')}`).join(' + ');
-      const createdPayments: PaymentTransaction[] = [];
 
       validSplits.forEach((s: any, idx: number) => {
         const creditVal = Number(s.amount) || 0;
@@ -1176,6 +1241,9 @@ async function startServer() {
           id: `pay-${Date.now()}-${idx}`,
           partyId,
           partyName: party.name,
+          orderId: resolvedOrderId,
+          orderNumber: resolvedOrderNumber,
+          vehicleNumber: resolvedVehicle,
           date: baseDate,
           type: 'RECEIPT',
           paymentMethod: s.paymentMethod || 'Cash',
@@ -1190,37 +1258,80 @@ async function startServer() {
         store.payments.push(payment);
         createdPayments.push(payment);
       });
-
-      saveStore();
-      io.emit("payment_updated", store.payments);
-      io.emit("party_updated", store.parties);
-      return res.json({ success: true, payments: createdPayments, payment: createdPayments[0], party });
+    } else {
+      const creditVal = Math.max(0, Number(amount) || 0);
+      totalPaidNow = creditVal;
+      if (creditVal > 0) {
+        party.currentOutstanding = Math.max(0, party.currentOutstanding - creditVal);
+        const payment: PaymentTransaction = {
+          id: `pay-${Date.now()}`,
+          partyId,
+          partyName: party.name,
+          orderId: resolvedOrderId,
+          orderNumber: resolvedOrderNumber,
+          vehicleNumber: resolvedVehicle,
+          date: baseDate,
+          type: 'RECEIPT',
+          paymentMethod: paymentMethod || 'Cash',
+          referenceNo: baseRef,
+          debitAmount: 0,
+          creditAmount: creditVal,
+          runningBalance: party.currentOutstanding,
+          collectedBy: collectedBy || 'Accountant Counter',
+          notes: notes || 'Counter collection',
+          denominations: req.body.denominations
+        };
+        store.payments.push(payment);
+        createdPayments.push(payment);
+      }
     }
 
-    const creditVal = Number(amount) || 0;
-    party.currentOutstanding = Math.max(0, party.currentOutstanding - creditVal);
+    // 3. Update matched bill/order status, paid amount, pending amount & Cut/NS
+    if (matchedOrder && (totalPaidNow > 0 || totalCutNs > 0)) {
+      matchedOrder.paidAmount = (matchedOrder.paidAmount || 0) + totalPaidNow;
+      (matchedOrder as any).cuttingAmount = ((matchedOrder as any).cuttingAmount || 0) + cuttingVal;
+      (matchedOrder as any).nsAmount = ((matchedOrder as any).nsAmount || 0) + nsVal;
+      const totalSettledOnBill = matchedOrder.paidAmount + ((matchedOrder as any).cuttingAmount || 0) + ((matchedOrder as any).nsAmount || 0);
+      matchedOrder.pendingAmount = Math.max(0, matchedOrder.totalBill - totalSettledOnBill);
+      matchedOrder.paymentMode = validSplits.length > 1
+        ? 'Multi'
+        : (validSplits.length === 1 ? validSplits[0].paymentMethod : (totalPaidNow > 0 ? paymentMethod : matchedOrder.paymentMode));
 
-    const payment: PaymentTransaction = {
-      id: `pay-${Date.now()}`,
-      partyId,
-      partyName: party.name,
-      date: req.body.date || new Date().toISOString().split('T')[0],
-      type: 'RECEIPT',
-      paymentMethod: paymentMethod || 'Cash',
-      referenceNo: referenceNo || `RCPT-${Date.now().toString().slice(-6)}`,
-      debitAmount: 0,
-      creditAmount: creditVal,
-      runningBalance: party.currentOutstanding,
-      collectedBy: collectedBy || 'Accountant Counter',
-      notes: notes || 'Counter collection',
-      denominations: req.body.denominations
-    };
+      if (matchedOrder.pendingAmount <= 0) {
+        matchedOrder.paymentStatus = 'Paid';
+        matchedOrder.stage = GoodsStage.COMPLETED;
+        matchedOrder.deliveryStatus = (nsVal >= matchedOrder.totalBill && totalPaidNow === 0) ? 'Return Goods' : 'Delivered';
+      } else if (totalSettledOnBill > 0) {
+        matchedOrder.paymentStatus = 'Partial';
+        matchedOrder.stage = GoodsStage.PAYMENT_PENDING;
+        matchedOrder.deliveryStatus = 'Partial';
+      }
 
-    store.payments.push(payment);
+      if (collectedBy) {
+        matchedOrder.cashierName = collectedBy;
+      }
+      if (totalCutNs > 0) {
+        const remarkParts: string[] = [];
+        if (cuttingVal > 0) remarkParts.push(`Cut ₹${cuttingVal}`);
+        if (nsVal > 0) remarkParts.push(`NS ₹${nsVal}`);
+        if (cutNsReason) remarkParts.push(String(cutNsReason));
+        matchedOrder.deliveryRemarks = remarkParts.join(' | ');
+      }
+    }
+
     saveStore();
     io.emit("payment_updated", store.payments);
     io.emit("party_updated", store.parties);
-    res.json({ success: true, payment, party });
+    if (matchedOrder) {
+      io.emit("order_updated", store.orders);
+    }
+    res.json({
+      success: true,
+      payments: createdPayments,
+      payment: createdPayments[0],
+      party,
+      order: matchedOrder || null
+    });
   });
 
   // 11. Sales Returns & Damage

@@ -266,6 +266,7 @@ export interface PaymentTransaction {
     partyName: string;
     orderId?: string;
     orderNumber?: string;
+    vehicleNumber?: string;
     date: string;
     type: 'RECEIPT' | 'INVOICE' | 'RETURN' | 'CREDIT_NOTE';
     paymentMethod: 'Cash' | 'UPI' | 'Cheque' | 'Bank Transfer' | 'Credit';
@@ -275,6 +276,8 @@ export interface PaymentTransaction {
     runningBalance: number;
     collectedBy: string;
     notes?: string;
+    cuttingAmount?: number;
+    nsAmount?: number;
     denominations?: {
         note500?: number;
         note200?: number;

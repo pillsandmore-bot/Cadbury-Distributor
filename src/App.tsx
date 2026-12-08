@@ -320,6 +320,9 @@ export const App: React.FC = () => {
           setPayments(prev => prev.some(p => p.id === data.payment.id) ? prev : [...prev, data.payment]);
         }
         setParties(prev => prev.map(p => p.id === data.party.id ? data.party : p));
+        if (data.order) {
+          setOrders(prev => prev.map(o => o.id === data.order.id ? data.order : o));
+        }
       }
     } catch (e) {
       console.error(e);
@@ -704,6 +707,7 @@ export const App: React.FC = () => {
                     parties={parties}
                     payments={payments}
                     orders={orders}
+                    currentUser={currentUser}
                     onRecordPayment={handleRecordPayment}
                   />
                 )}
