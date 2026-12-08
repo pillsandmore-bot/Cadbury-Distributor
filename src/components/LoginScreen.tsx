@@ -8,8 +8,8 @@ interface LoginScreenProps {
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ users, onLogin }) => {
   const [selectedRole, setSelectedRole] = useState<string>('ALL');
-  const [usernameInput, setUsernameInput] = useState<string>('admin');
-  const [passwordInput, setPasswordInput] = useState<string>('88283671');
+  const [usernameInput, setUsernameInput] = useState<string>('');
+  const [passwordInput, setPasswordInput] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [showQuickProfiles, setShowQuickProfiles] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -77,7 +77,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ users, onLogin }) => {
 
   const handleQuickSelect = (user: AppUser) => {
     setUsernameInput(user.username);
-    setPasswordInput(user.password || 'cadbury123');
+    setPasswordInput('');
     setErrorMsg('');
   };
 
@@ -148,7 +148,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ users, onLogin }) => {
                 required
                 value={usernameInput}
                 onChange={(e) => setUsernameInput(e.target.value)}
-                placeholder="उदा. admin या ramesh_billing"
+                placeholder="उदा. admin, adarsh, tejash, shubham, raju..."
                 className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-xl font-semibold text-slate-800 focus:ring-2 focus:ring-cadbury-700 focus:outline-none"
               />
             </div>
@@ -157,7 +157,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ users, onLogin }) => {
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="font-bold text-slate-700 block">पासवर्ड (Password)</label>
-              <span className="text-[10px] text-slate-400">डिफ़ॉल्ट: cadbury123</span>
+              <span className="text-[10px] text-slate-400">अपना गुप्त पासवर्ड डालें</span>
             </div>
             <div className="relative">
               <i className="fa-solid fa-lock absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"></i>

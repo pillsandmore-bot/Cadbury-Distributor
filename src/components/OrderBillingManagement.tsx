@@ -154,7 +154,7 @@ export const OrderBillingManagement: React.FC<OrderBillingManagementProps> = ({
 
   // Admin Check Helper (Amarjeet / admin / Role.ADMIN)
   const isAdmin = useMemo(() => {
-    if (!currentUser) return true; // fallback
+    if (!currentUser) return false;
     const roleStr = String(currentUser.role || '').toLowerCase();
     const roleMatch = roleStr === 'admin' || roleStr === 'super_admin' || (typeof Role !== 'undefined' && (currentUser.role === Role.ADMIN || currentUser.role === Role.SUPER_ADMIN));
     const userMatch = String(currentUser.username || '').toLowerCase() === 'admin' || String(currentUser.name || '').toLowerCase().includes('amarjeet');

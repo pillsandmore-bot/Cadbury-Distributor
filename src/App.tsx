@@ -36,7 +36,7 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [socketConnected, setSocketConnected] = useState<boolean>(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(true);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
 
   // Core DMS Datastore
   const [stats, setStats] = useState<DMSDashboardStats>({
@@ -553,14 +553,16 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            {/* Reset Button */}
-            <button
-              onClick={handleResetData}
-              title="Reset Seed Demo Data"
-              className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs transition-all"
-            >
-              <i className="fa-solid fa-rotate"></i>
-            </button>
+            {/* Reset Button - ONLY FOR ADMIN */}
+            {isAdminUser && (
+              <button
+                onClick={handleResetData}
+                title="Reset Seed Demo Data"
+                className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs transition-all"
+              >
+                <i className="fa-solid fa-rotate"></i>
+              </button>
+            )}
 
             {/* Logout Button */}
             <button
